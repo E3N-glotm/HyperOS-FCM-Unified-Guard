@@ -94,7 +94,7 @@ fi
 fcm_outage_severity() {
   check_now=$1
   down_file=$2
-  start=$(cat "$down_file" 2>/dev/null)
+  start=$(cat "$down_file" 2>/dev/null || true)
   case "$start" in ''|*[!0-9]*) echo GRAY; return;; esac
   elapsed=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
   elapsed=${elapsed%%.*}
