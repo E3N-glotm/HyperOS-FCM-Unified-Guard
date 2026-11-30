@@ -19,7 +19,14 @@ for label, source in (("active", current), ("legacy-overlay", legacy)):
     checks = {
         "unknown current FCM is gray, not confirmed disconnected":
             'emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven"' in source
-            and 'disconnected) emit RED FCM' in source,
+            and (
+                ('fcm_network_state' in source
+                 and 'emit GRAY FCM "no default network after boot/offline;' in source
+                 and 'emit RED FCM "validated network' in source
+                 and 'emit GRAY FCM "network state unknown/OEM interface unavailable;' in source)
+                if label == "active"
+                else 'disconnected) emit RED FCM' in source
+            ),
         "unverified PowerKeeper mapping is gray, not a global yellow":
             'emit GRAY POWERKEEPER "native Zygisk mapped;' in source
             and 'emit GRAY POWERKEEPER "runtime bundled;' in source,

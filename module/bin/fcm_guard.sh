@@ -1,6 +1,13 @@
 #!/system/bin/sh
 MODDIR=${0%/*}/..
 . "$MODDIR/bin/lib.sh"
+# Optional during a partially upgraded install. Unknown network state never
+# grants an otherwise unverified GMS restart.
+if [ -r "$MODDIR/bin/fcm_network_state.sh" ]; then
+  . "$MODDIR/bin/fcm_network_state.sh"
+else
+  fcm_network_state() { echo unknown; }
+fi
 
 DOWN_FILE=$RUNDIR/fcm_down_since.epoch
 LAST_FILE=$RUNDIR/fcm_recover.epoch
@@ -15,6 +22,7 @@ DNSFLUSH_OUTAGE_FILE=$RUNDIR/fcm_dns_flush_outage.epoch
 DNSLATE_FILE=$RUNDIR/fcm_dns_late_attempt.epoch
 DNSLATE_FAILED_FILE=$RUNDIR/fcm_dns_late_confirmed_failed.state
 SOFT_RECONNECT_FILE=$RUNDIR/fcm_soft_reconnect.epoch
+NETWORK_UNREADY_FILE=$RUNDIR/fcm_network_unready.since
 BYPASS_UID_FILE=$RUNDIR/fcm_bypass.uid
 KEEPALIVE_FILE=$RUNDIR/fcm_keepalive.epoch
 KEEPALIVE_INTERVAL=600
@@ -991,7 +999,7 @@ case "$state" in
         fi
       fi
       if [ "$state" = connected ]; then
-        rm -f "$DOWN_FILE" "$ATTEMPT_FILE" "$PATHLOG_FILE" "$DNSLOG_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" "$SOFT_RECONNECT_FILE" 2>/dev/null || true
+        rm -f "$DOWN_FILE" "$ATTEMPT_FILE" "$PATHLOG_FILE" "$DNSLOG_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" "$SOFT_RECONNECT_FILE" "$NETWORK_UNREADY_FILE" 2>/dev/null || true
         exit 0
       fi
     fi
@@ -1002,6 +1010,36 @@ case "$state" in
   unknown)
     # Fail closed: diagnostics failure must never trigger process intervention.
     exit 0
+    ;;
+esac
+
+# Separate the expected GMS disconnect while Android is offline from an
+# actual FCM fault. If there is no INTERNET+VALIDATED default network,
+# restarting GMS or retrying MCS is not a useful fix. The offline marker is
+# created only on the state transition; no periodic log/directory growth.
+# UNKNOWN means the OEM connectivity interface could not be verified: do
+# not suppress the original bounded recovery behavior on that basis.
+network_report=$(fcm_network_state 2>/dev/null || echo unknown)
+network_condition=${network_report%% *}
+case "$network_condition" in
+  offline|unvalidated)
+    if [ ! -f "$NETWORK_UNREADY_FILE" ]; then
+      printf '%s\n' "$now" > "$NETWORK_UNREADY_FILE"
+      log_msg "FCM guard: Android default network not validated (${network_condition}); waiting for connectivity, not declaring FCM failure"
+    fi
+    # Do not count elapsed offline hours toward a network-available outage.
+    # Preserve LAST_FILE (global GMS restart cooldown) and ATTEMPT_FILE, to
+    # prevent a reconnecting network from resetting restart budgets.
+    rm -f "$DOWN_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" "$SOFT_RECONNECT_FILE" 2>/dev/null || true
+    exit 0
+    ;;
+  validated)
+    if [ -f "$NETWORK_UNREADY_FILE" ]; then
+      rm -f "$NETWORK_UNREADY_FILE" "$DOWN_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" 2>/dev/null || true
+      log_msg "FCM guard: Android default network validated again; allowing native GMS reconnect grace"
+      # Don't recycle GMS in the same pass as first network validation.
+      exit 0
+    fi
     ;;
 esac
 

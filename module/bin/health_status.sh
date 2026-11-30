@@ -4,6 +4,11 @@ MODDIR=$(cd "$MODDIR" && pwd)
 RUNDIR=${FCM_UNIFIED_RUNTIME:-/data/adb/fcm_unified_guard}
 . "$MODDIR/bin/static_common.sh"
 . "$MODDIR/bin/runtime_workers.sh"
+if [ -r "$MODDIR/bin/fcm_network_state.sh" ]; then
+  . "$MODDIR/bin/fcm_network_state.sh"
+else
+  fcm_network_state() { echo unknown; }
+fi
 backend_read_state
 [ "$phase" != CHECKING ] || backend_publish_status CHECKING
 mkdir -p "$RUNDIR"
@@ -28,8 +33,27 @@ for worker_name in settings maintenance events; do
       [ -n "$worker_start" ] && [ "$(worker_ticks "$worker_pid")" = "$worker_start" ]; then :;
   else core_ok=0; fi
 done
-if [ "$core_ok" = 1 ]; then emit GREEN CORE "three guard workers running"; else
-  emit RED CORE "guard worker missing or legacy conflict; see startup-status.txt"
+if [ "$core_ok" = 1 ]; then
+  emit GREEN CORE "three guard workers running"
+else
+  # During normal service.sh bootstrapping the three workers do not exist
+  # yet. Absence inside the first five boot minutes is not evidence of
+  # a failed installation. A confirmed Millet dual-writer conflict IS real.
+  startup_state=$(cat "$RUNDIR/startup-status.txt" 2>/dev/null)
+  read -r boot_time boot_remainder < /proc/uptime 2>/dev/null || boot_time=0
+  boot_time=${boot_time%%.*}
+  case "$boot_time" in ''|*[!0-9]*) boot_time=0;; esac
+  case "$startup_state" in
+    CONFLICT:*) emit RED CORE "confirmed conflicting Millet Guard module: $startup_state";;
+    *)
+      if [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] ||
+          [ "$boot_time" -lt 300 ]; then
+        emit GRAY CORE "initial boot/reconcile in progress; worker fault not yet proven"
+      else
+        emit RED CORE "guard worker missing after startup; see startup-status.txt"
+      fi
+      ;;
+  esac
 fi
 # A kernel alarmtimer is an independent deep-suspend wake source, unlike
 # userspace shell sleep. The most recent wake timestamp is evidence of actual
@@ -75,11 +99,72 @@ if [ "$need_probe" = 1 ]; then
     *) observed=unknown;;
   esac
 fi
+# A GcmService disconnected flag is not a failed push service if Android
+# has no validated default network (including the period after reboot).
+# Only a repeated, proven disconnect on a current validated network warrants
+# an amber/red status. Missing capabilities and unrecognized OEM output are
+# UNKNOWN, never silently treated as a confirmed failure.
+# FCM_HEALTH_CLASSIFY_BEGIN
+verified_down_file="$RUNDIR/fcm-validated-disconnect.state"
+boot_identity=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo boot-unknown)
+case "$boot_identity" in ''|*[!A-Za-z0-9-]*) boot_identity=boot-unknown;; esac
+fcm_label=未知
 case "$observed" in
- connected) emit GREEN FCM "GcmService reports connected; real message delivery remains unverified";;
- disconnected) emit RED FCM "connection disconnected; may be network/GMS; recovery core remains running";;
- *) emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven";;
+ connected)
+   rm -f "$verified_down_file" 2>/dev/null || true
+   fcm_label=在线
+   emit GREEN FCM "GcmService reports connected; real delivery unverified"
+   ;;
+ disconnected)
+   network_report=$(fcm_network_state 2>/dev/null || echo unknown)
+   net_condition=${network_report%% *}
+   net_id=${network_report#* }
+   case "$net_condition" in
+     offline)
+       rm -f "$verified_down_file" 2>/dev/null || true
+       fcm_label=未联网
+       emit GRAY FCM "no default network after boot/offline; GMS disconnect is expected, not a fault"
+       ;;
+     unvalidated)
+       rm -f "$verified_down_file" 2>/dev/null || true
+       fcm_label=网络待就绪
+       emit GRAY FCM "default network $net_id is not INTERNET+VALIDATED; no FCM defect proven"
+       ;;
+     validated)
+       fcm_label=断开
+       recorded_boot= recorded_net= recorded_since=0
+       read -r recorded_boot recorded_net recorded_since < "$verified_down_file" 2>/dev/null || true
+       case "$recorded_since" in ''|*[!0-9]*) recorded_since=0;; esac
+       if [ "$recorded_boot" != "$boot_identity" ] ||
+           [ "$recorded_net" != "$net_id" ] ||
+           [ "$recorded_since" -eq 0 ] ||
+           [ "$recorded_since" -gt "$now" ]; then
+         recorded_since=$now
+         printf '%s %s %s\n' "$boot_identity" "$net_id" "$recorded_since" > "$verified_down_file"
+       fi
+       confirmed_gap=$((now-recorded_since))
+       if [ "$confirmed_gap" -ge 600 ]; then
+         emit RED FCM "validated network $net_id but FCM remains disconnected for ${confirmed_gap}s; recovery required"
+       elif [ "$confirmed_gap" -ge 120 ]; then
+         emit YELLOW FCM "validated network $net_id but FCM disconnected for ${confirmed_gap}s; automatic recovery pending"
+       else
+         emit GRAY FCM "network $net_id validated; first disconnect observation, allowing native reconnection"
+       fi
+       ;;
+     *)
+       rm -f "$verified_down_file" 2>/dev/null || true
+       fcm_label=待核验
+       emit GRAY FCM "network state unknown/OEM interface unavailable; no severe push fault proven"
+       ;;
+   esac
+   ;;
+ *)
+   rm -f "$verified_down_file" 2>/dev/null || true
+   fcm_label=未知
+   emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven"
+   ;;
 esac
+# FCM_HEALTH_CLASSIFY_END
 probe5() {
   if [ -x /data/adb/magisk/busybox ]; then /data/adb/magisk/busybox timeout 5 "$@";
   else timeout 5 "$@"; fi
@@ -271,7 +356,7 @@ esac
 # Gray describes missing/partial evidence without elevating any warning lamp.
 [ "$unknown_count" -eq 0 ] || label="$label（另${unknown_count}项待核验）"
 phase_label=$(backend_phase_label "$phase")
-case "$observed" in connected) fcm_label='在线';; disconnected) fcm_label='断开';; *) fcm_label='未知';; esac
+# fcm_label was determined using both GMS and the current network state.
 summary="$lamp $label | FCM$fcm_label | 框架$framework_label | $phase_label"
 printf '%s\n' "$summary" > "$RUNDIR/health-summary.txt"
 printf '%s\n' "Checked: $(date '+%Y-%m-%d %H:%M:%S')" >> "$OUT"
