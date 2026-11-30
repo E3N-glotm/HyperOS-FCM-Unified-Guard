@@ -132,6 +132,7 @@ case "$observed" in
        ;;
      validated)
        fcm_label=断开
+       recorded_boot= recorded_net= recorded_since=0
        read -r recorded_boot recorded_net recorded_since < "$verified_down_file" 2>/dev/null || true
        case "$recorded_since" in ''|*[!0-9]*) recorded_since=0;; esac
        if [ "$recorded_boot" != "$boot_identity" ] ||
