@@ -41,4 +41,8 @@ grep -Fq 'emit RED BACKEND "$detail"' "$SCRIPT" ||
   { echo 'FAIL: confirmed backend errors must remain visible' >&2; exit 1; }
 grep -Fq 'emit RED CORE "guard worker missing' "$SCRIPT" ||
   { echo 'FAIL: confirmed worker failure must remain visible' >&2; exit 1; }
+grep -Fq '[ "$boot_age" -lt 180 ]' "$SCRIPT" ||
+  { echo 'FAIL: guard worker startup needs a short grace period' >&2; exit 1; }
+grep -Fq 'emit GRAY WAKEUP "kernel alarm unsupported/unavailable' "$SCRIPT" ||
+  { echo 'FAIL: unsupported kernel timer is not a confirmed functional error' >&2; exit 1; }
 echo 'PASS boot-time FCM transient is gray; proven 10m yellow and 30m red'
