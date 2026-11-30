@@ -75,9 +75,41 @@ if [ "$need_probe" = 1 ]; then
     *) observed=unknown;;
   esac
 fi
+# A confirmed *instantaneous* disconnected state is not a severe failure.
+# In particular, first-boot network handoff can legitimately delay MCS login
+# for several minutes. Reuse the guard's outage epoch and current-boot time
+# to distinguish transient recovery from a sustained, proven outage; do not
+# rewrite fcm-observed.state or invoke any reconnect side effects here.
+fcm_outage_severity() {
+  check_now=$1
+  down_file=$2
+  start=$(cat "$down_file" 2>/dev/null)
+  case "$start" in ''|*[!0-9]*) echo GRAY; return;; esac
+  elapsed=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  elapsed=${elapsed%%.*}
+  case "$elapsed" in ''|*[!0-9]*) echo GRAY; return;; esac
+  boot_epoch=$((check_now-elapsed))
+  # Discard stale outage artifacts from any previous boot or clock reset.
+  if [ "$start" -lt "$boot_epoch" ] || [ "$start" -gt "$check_now" ]; then
+    echo GRAY
+    return
+  fi
+  age=$((check_now-start))
+  if [ "$age" -lt 600 ]; then echo GRAY
+  elif [ "$age" -lt 1800 ]; then echo YELLOW
+  else echo RED
+  fi
+}
 case "$observed" in
- connected) emit GREEN FCM "GcmService reports connected; real message delivery remains unverified";;
- disconnected) emit RED FCM "connection disconnected; may be network/GMS; recovery core remains running";;
+ connected)
+   emit GREEN FCM "GcmService reports connected; real message delivery remains unverified";;
+ disconnected)
+   severity=$(fcm_outage_severity "$now" "$RUNDIR/fcm_down_since.epoch")
+   case "$severity" in
+     RED) emit RED FCM "confirmed MCS outage >=30 minutes; recovery guard still running";;
+     YELLOW) emit YELLOW FCM "confirmed MCS outage 10-30 minutes; automatic recovery in progress";;
+     *) emit GRAY FCM "MCS currently disconnected during startup/recovery; prolonged outage not established";;
+   esac;;
  *) emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven";;
 esac
 probe5() {
