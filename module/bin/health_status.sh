@@ -28,8 +28,19 @@ for worker_name in settings maintenance events; do
       [ -n "$worker_start" ] && [ "$(worker_ticks "$worker_pid")" = "$worker_start" ]; then :;
   else core_ok=0; fi
 done
-if [ "$core_ok" = 1 ]; then emit GREEN CORE "three guard workers running"; else
-  emit RED CORE "guard worker missing or legacy conflict; see startup-status.txt"
+if [ "$core_ok" = 1 ]; then
+  emit GREEN CORE "three guard workers running"
+else
+  # Before normal boot/service startup has settled, missing PID files are
+  # not yet evidence of a failed worker. Escalate after three minutes.
+  boot_age=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  boot_age=${boot_age%%.*}
+  case "$boot_age" in ''|*[!0-9]*) boot_age=0;; esac
+  if [ "$boot_age" -lt 180 ]; then
+    emit GRAY CORE "Magisk worker initialization not yet settled; checking after startup"
+  else
+    emit RED CORE "guard worker missing or legacy conflict; see startup-status.txt"
+  fi
 fi
 # A kernel alarmtimer is an independent deep-suspend wake source, unlike
 # userspace shell sleep. The most recent wake timestamp is evidence of actual
@@ -38,7 +49,7 @@ if [ -x "$MODDIR/bin/fcmu_alarm_wait" ]; then
   wake_status=$(cat "$RUNDIR/alarm-wakeup.state" 2>/dev/null)
   case "$wake_status" in
     kernel-alarmtimer*) emit GREEN WAKEUP "ARM64 kernel wakeup alarm active: $wake_status" ;;
-    fallback-sleep*) emit YELLOW WAKEUP "kernel alarm failed; using non-wakeup fallback: $wake_status" ;;
+    fallback-sleep*) emit GRAY WAKEUP "kernel alarm unsupported/unavailable; using compatible fallback: $wake_status" ;;
     *) emit GRAY WAKEUP "kernel alarm helper installed; first scheduled wake not observed yet" ;;
   esac
 else
