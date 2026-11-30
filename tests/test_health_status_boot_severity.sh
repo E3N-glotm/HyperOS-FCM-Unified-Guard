@@ -9,9 +9,9 @@ trap 'rm -rf "$CASE_DIR"' EXIT HUP INT TERM
 FUNC=$(sed -n '/^fcm_outage_severity() {/,/^}/p' "$SCRIPT")
 [ -n "$FUNC" ] || { echo "FAIL: outage severity function missing" >&2; exit 1; }
 eval "$FUNC"
-up=$(cut -d ' ' -f 1 /proc/uptime)
-up=${up%%.*}
-now=$((3000000+up))
+# Control boot uptime to model all intervals, even on a fresh CI runner.
+cut() { printf '10000\n'; }
+now=3000000
 check_case() {
   label=$1 expected=$2 offset=$3
   if [ "$offset" = missing ]; then rm -f "$CASE_DIR/down"
@@ -29,6 +29,7 @@ check_case 10-min-confirmed-disconnect YELLOW 600
 check_case pre-severe YELLOW 1799
 check_case sustained-30min RED 1800
 check_case sustained-1hour RED 3600
+check_case previous-boot-artifact GRAY 10001
 printf '%s\n' 'nonnumeric' > "$CASE_DIR/down"
 [ "$(fcm_outage_severity "$now" "$CASE_DIR/down")" = GRAY ] ||
   { echo 'FAIL: malformed epoch false severe' >&2; exit 1; }
