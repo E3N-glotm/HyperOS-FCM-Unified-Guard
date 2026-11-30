@@ -19,7 +19,13 @@ for label, source in (("active", current), ("legacy-overlay", legacy)):
     checks = {
         "unknown current FCM is gray, not confirmed disconnected":
             'emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven"' in source
-            and 'disconnected) emit RED FCM' in source,
+            and (
+                ('fcm_outage_severity "$now" "$RUNDIR/fcm_down_since.epoch"' in source
+                 and 'emit RED FCM "confirmed MCS outage >=30 minutes' in source
+                 and 'emit GRAY FCM "MCS currently disconnected during startup/recovery' in source)
+                if label == "active"
+                else 'disconnected) emit RED FCM' in source
+            ),
         "unverified PowerKeeper mapping is gray, not a global yellow":
             'emit GRAY POWERKEEPER "native Zygisk mapped;' in source
             and 'emit GRAY POWERKEEPER "runtime bundled;' in source,
@@ -53,8 +59,8 @@ for label, source in (("active", current), ("legacy-overlay", legacy)):
 for label, passed in {
     "scheduled kernel wake not yet observed is gray":
         'emit GRAY WAKEUP "kernel alarm helper installed; first scheduled wake not observed yet"' in current,
-    "confirmed kernel alarm failure remains yellow":
-        'fallback-sleep*) emit YELLOW WAKEUP' in current,
+    "unsupported alarmtimer fallback is neutral while shell recovery remains active":
+        'fallback-sleep*) emit GRAY WAKEUP' in current,
     "PowerKeeper audit with no method evidence is gray":
         'emit GRAY PK_METHODS "GmsObserver/Doze' in current
         and 'emit GRAY PK_DNS_HIT "DNS method install observed' in current

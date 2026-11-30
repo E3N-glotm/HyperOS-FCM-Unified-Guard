@@ -28,8 +28,19 @@ for worker_name in settings maintenance events; do
       [ -n "$worker_start" ] && [ "$(worker_ticks "$worker_pid")" = "$worker_start" ]; then :;
   else core_ok=0; fi
 done
-if [ "$core_ok" = 1 ]; then emit GREEN CORE "three guard workers running"; else
-  emit RED CORE "guard worker missing or legacy conflict; see startup-status.txt"
+if [ "$core_ok" = 1 ]; then
+  emit GREEN CORE "three guard workers running"
+else
+  # Before normal boot/service startup has settled, missing PID files are
+  # not yet evidence of a failed worker. Escalate after three minutes.
+  boot_age=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  boot_age=${boot_age%%.*}
+  case "$boot_age" in ''|*[!0-9]*) boot_age=0;; esac
+  if [ "$boot_age" -lt 180 ]; then
+    emit GRAY CORE "Magisk worker initialization not yet settled; checking after startup"
+  else
+    emit RED CORE "guard worker missing or legacy conflict; see startup-status.txt"
+  fi
 fi
 # A kernel alarmtimer is an independent deep-suspend wake source, unlike
 # userspace shell sleep. The most recent wake timestamp is evidence of actual
@@ -38,7 +49,7 @@ if [ -x "$MODDIR/bin/fcmu_alarm_wait" ]; then
   wake_status=$(cat "$RUNDIR/alarm-wakeup.state" 2>/dev/null)
   case "$wake_status" in
     kernel-alarmtimer*) emit GREEN WAKEUP "ARM64 kernel wakeup alarm active: $wake_status" ;;
-    fallback-sleep*) emit YELLOW WAKEUP "kernel alarm failed; using non-wakeup fallback: $wake_status" ;;
+    fallback-sleep*) emit GRAY WAKEUP "kernel alarm unsupported/unavailable; using compatible fallback: $wake_status" ;;
     *) emit GRAY WAKEUP "kernel alarm helper installed; first scheduled wake not observed yet" ;;
   esac
 else
@@ -75,9 +86,41 @@ if [ "$need_probe" = 1 ]; then
     *) observed=unknown;;
   esac
 fi
+# A confirmed *instantaneous* disconnected state is not a severe failure.
+# In particular, first-boot network handoff can legitimately delay MCS login
+# for several minutes. Reuse the guard's outage epoch and current-boot time
+# to distinguish transient recovery from a sustained, proven outage; do not
+# rewrite fcm-observed.state or invoke any reconnect side effects here.
+fcm_outage_severity() {
+  check_now=$1
+  down_file=$2
+  start=$(cat "$down_file" 2>/dev/null || true)
+  case "$start" in ''|*[!0-9]*) echo GRAY; return;; esac
+  elapsed=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+  elapsed=${elapsed%%.*}
+  case "$elapsed" in ''|*[!0-9]*) echo GRAY; return;; esac
+  boot_epoch=$((check_now-elapsed))
+  # Discard stale outage artifacts from any previous boot or clock reset.
+  if [ "$start" -lt "$boot_epoch" ] || [ "$start" -gt "$check_now" ]; then
+    echo GRAY
+    return
+  fi
+  age=$((check_now-start))
+  if [ "$age" -lt 600 ]; then echo GRAY
+  elif [ "$age" -lt 1800 ]; then echo YELLOW
+  else echo RED
+  fi
+}
 case "$observed" in
- connected) emit GREEN FCM "GcmService reports connected; real message delivery remains unverified";;
- disconnected) emit RED FCM "connection disconnected; may be network/GMS; recovery core remains running";;
+ connected)
+   emit GREEN FCM "GcmService reports connected; real message delivery remains unverified";;
+ disconnected)
+   severity=$(fcm_outage_severity "$now" "$RUNDIR/fcm_down_since.epoch")
+   case "$severity" in
+     RED) emit RED FCM "confirmed MCS outage >=30 minutes; recovery guard still running";;
+     YELLOW) emit YELLOW FCM "confirmed MCS outage 10-30 minutes; automatic recovery in progress";;
+     *) emit GRAY FCM "MCS currently disconnected during startup/recovery; prolonged outage not established";;
+   esac;;
  *) emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven";;
 esac
 probe5() {
