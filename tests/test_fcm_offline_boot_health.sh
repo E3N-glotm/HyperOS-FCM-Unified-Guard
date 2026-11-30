@@ -126,4 +126,41 @@ grep -q 'waiting for connectivity, not declaring FCM failure' "$ROOT/module/bin/
   fail "guard still treats offline as push fault"
 grep -q 'default network validated again; allowing native GMS reconnect grace' "$ROOT/module/bin/fcm_guard.sh" ||
   fail "guard has no post-offline native reconnect grace"
+# Exercise the actual guard preflight, not only its static presence.
+# Its exit 0 branches are isolated in a child shell, never a live GMS process.
+{
+  printf '%s\n' 'RUNDIR="'$TMP'/run"' 'now=500000'
+  printf '%s\n' 'NETWORK_UNREADY_FILE=$RUNDIR/fcm_network_unready.since' \
+    'DOWN_FILE=$RUNDIR/fcm_down_since.epoch' \
+    'DNSFAIL_FILE=$RUNDIR/fcm_dns_fail.epoch' \
+    'DNSOK_FILE=$RUNDIR/fcm_dns_recovered_since.epoch' \
+    'SOFT_RECONNECT_FILE=$RUNDIR/fcm_soft_reconnect.epoch'
+  printf '%s\n' 'fcm_network_state() { printf "%s\\n" "$NET_RESPONSE"; }' \
+    'log_msg() { printf "%s\\n" "$*" >> "$RUNDIR/guard.log"; }'
+  sed -n '/^# Separate the expected GMS disconnect/,/^# Explicitly disconnected from GCM\/FCM/p' \
+    "$ROOT/module/bin/fcm_guard.sh" | sed '$d'
+  echo 'echo GUARD_CONTINUES'
+} > "$TMP/guard-preflight.sh"
+grep -q 'network_condition=' "$TMP/guard-preflight.sh" ||
+  fail "failed to extract the actual guard preflight"
+
+echo 400000 > "$RUNDIR/fcm_down_since.epoch"
+NET_RESPONSE=offline sh "$TMP/guard-preflight.sh" > "$TMP/preflight-output"
+[ ! -s "$TMP/preflight-output" ] ||
+  fail "offline preflight continued into GMS recovery"
+[ -f "$RUNDIR/fcm_network_unready.since" ] ||
+  fail "offline marker absent"
+[ ! -f "$RUNDIR/fcm_down_since.epoch" ] ||
+  fail "offline hours continue to count as FCM outage"
+
+NET_RESPONSE='validated 42' sh "$TMP/guard-preflight.sh" > "$TMP/preflight-output"
+[ ! -s "$TMP/preflight-output" ] ||
+  fail "first validated network pass must give native reconnect grace"
+[ ! -f "$RUNDIR/fcm_network_unready.since" ] ||
+  fail "network recovery marker not cleared"
+
+NET_RESPONSE=unknown sh "$TMP/guard-preflight.sh" > "$TMP/preflight-output"
+grep -q 'GUARD_CONTINUES' "$TMP/preflight-output" ||
+  fail "unknown OEM connectivity status must not disable existing recovery"
+
 echo 'PASS: offline boot health neutral; sustained validated failures escalate; network restore and boot boundaries protected'
