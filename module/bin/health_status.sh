@@ -104,7 +104,10 @@ fi
 # Only a repeated, proven disconnect on a current validated network warrants
 # an amber/red status. Missing capabilities and unrecognized OEM output are
 # UNKNOWN, never silently treated as a confirmed failure.
+# FCM_HEALTH_CLASSIFY_BEGIN
 verified_down_file="$RUNDIR/fcm-validated-disconnect.state"
+boot_identity=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo boot-unknown)
+case "$boot_identity" in ''|*[!A-Za-z0-9-]*) boot_identity=boot-unknown;; esac
 fcm_label=未知
 case "$observed" in
  connected)
@@ -129,13 +132,14 @@ case "$observed" in
        ;;
      validated)
        fcm_label=断开
-       read -r recorded_net recorded_since < "$verified_down_file" 2>/dev/null || true
+       read -r recorded_boot recorded_net recorded_since < "$verified_down_file" 2>/dev/null || true
        case "$recorded_since" in ''|*[!0-9]*) recorded_since=0;; esac
-       if [ "$recorded_net" != "$net_id" ] ||
+       if [ "$recorded_boot" != "$boot_identity" ] ||
+           [ "$recorded_net" != "$net_id" ] ||
            [ "$recorded_since" -eq 0 ] ||
            [ "$recorded_since" -gt "$now" ]; then
          recorded_since=$now
-         printf '%s %s\n' "$net_id" "$recorded_since" > "$verified_down_file"
+         printf '%s %s %s\n' "$boot_identity" "$net_id" "$recorded_since" > "$verified_down_file"
        fi
        confirmed_gap=$((now-recorded_since))
        if [ "$confirmed_gap" -ge 600 ]; then
@@ -159,6 +163,7 @@ case "$observed" in
    emit GRAY FCM "connection diagnostics unavailable or stale; no disconnect proven"
    ;;
 esac
+# FCM_HEALTH_CLASSIFY_END
 probe5() {
   if [ -x /data/adb/magisk/busybox ]; then /data/adb/magisk/busybox timeout 5 "$@";
   else timeout 5 "$@"; fi
