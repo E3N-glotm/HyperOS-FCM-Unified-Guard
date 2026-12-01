@@ -1,10 +1,8 @@
 name: Build and publish HyperOS FCM Unified Guard alpha34
+# Published alpha34 is an immutable audited source revision.
+# Do not build its SHA-pinned package from newer alpha35 pull requests.
 on:
   workflow_dispatch:
-  pull_request:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/alpha34-release.yml']
 permissions:
   contents: write
 concurrency:
