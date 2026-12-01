@@ -964,18 +964,18 @@ fcm_default_net_validated() {
 acquire_guard_lock || exit 0
 trap 'release_guard_lock' EXIT HUP INT TERM
 
-# Do not change the existing Box rules for healthy MCS. An opt-in
-# per-IP, certificate-verified cellular escape is only activated after the
-# native direct transport has failed during an established outage.
-if [ -r "$MODDIR/bin/fcm_mcs_proxy_escape.sh" ]; then
-  . "$MODDIR/bin/fcm_mcs_proxy_escape.sh"
-  fcmu_proxy_reconcile
-fi
-
 # alpha31: recover only our abandoned temporary resolver overlay.
 if [ -r "$MODDIR/bin/fcm_dns_hosts_fallback.sh" ]; then
   . "$MODDIR/bin/fcm_dns_hosts_fallback.sh"
   fcm_hosts_recover_abandoned || { log_msg 'FCM guard: temporary resolver cleanup pending'; exit 0; }
+fi
+
+# Once the netd hosts recovery functions are in scope, reconcile only
+# the strictly owned and network/boot-bound MCS proxy escape rule. The path
+# remains untouched unless a prior cellular outage authenticated one.
+if [ -r "$MODDIR/bin/fcm_mcs_proxy_escape.sh" ]; then
+  . "$MODDIR/bin/fcm_mcs_proxy_escape.sh"
+  fcmu_proxy_reconcile
 fi
 
 # Keep the port-only Box exception self-healing across Box rule rebuilds and
