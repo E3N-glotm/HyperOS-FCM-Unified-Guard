@@ -61,7 +61,8 @@ grep -q -- '-I BOX_LOCAL .*--uid-owner 10139.*142.250.107.188' "$T/rules.log" &&
   fail "unexpected order check: destination precedes owner in actual call"
 grep -q -- '-I BOX_LOCAL .* -d 142.250.107.188/32 .* --uid-owner 10139 .*--dport 5228 .*fcmu-mcs-cell-escape' "$T/rules.log" ||
   fail "route is not restricted to exact UID, IP and port"
-grep -Fq '216 10139 142.250.107.188 1796072000 trial' "$FCMU_PROXY_ROUTE_FILE" ||
+BOOT_ID=$(cat /proc/sys/kernel/random/boot_id)
+grep -Fq "$BOOT_ID 216 10139 142.250.107.188 1796072000 trial" "$FCMU_PROXY_ROUTE_FILE" ||
   fail "owned rule not recorded"
 fcmu_proxy_abort
 [ ! -e "$T/active-route" ] && [ ! -e "$FCMU_PROXY_ROUTE_FILE" ] ||
