@@ -83,7 +83,7 @@ def build(base_file: pathlib.Path, result: pathlib.Path,
         assert token in hosts
     for token in (
         b'--uid-owner', b'--dport 5228', b'0x1000000/0x1000000',
-        b'CERT', b'cert', b'CELLULAR', b'committed', b'trial',
+        b'SSL certificate verify ok.', b'fcm_hosts_network_safe', b'committed', b'trial',
         b'current_boot', b'fcmu_proxy_box_ready',
     ):
         assert token in escape, token
