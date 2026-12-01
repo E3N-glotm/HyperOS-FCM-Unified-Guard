@@ -970,6 +970,14 @@ if [ -r "$MODDIR/bin/fcm_dns_hosts_fallback.sh" ]; then
   fcm_hosts_recover_abandoned || { log_msg 'FCM guard: temporary resolver cleanup pending'; exit 0; }
 fi
 
+# Once the netd hosts recovery functions are in scope, reconcile only
+# the strictly owned and network/boot-bound MCS proxy escape rule. The path
+# remains untouched unless a prior cellular outage authenticated one.
+if [ -r "$MODDIR/bin/fcm_mcs_proxy_escape.sh" ]; then
+  . "$MODDIR/bin/fcm_mcs_proxy_escape.sh"
+  fcmu_proxy_reconcile
+fi
+
 # Keep the port-only Box exception self-healing across Box rule rebuilds and
 # clean installs before evaluating the GCM state.
 ensure_fcm_uid_bypass

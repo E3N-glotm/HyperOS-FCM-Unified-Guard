@@ -59,8 +59,17 @@ fcm_hosts_tls_ready() {
   case "$h_tls_uid" in ''|*[!0-9]*) return 1;; esac
   h_tls_log=$("$BB" timeout -k 1 8 su -s /system/bin/sh "$h_tls_uid" -c \
     "/system/bin/curl --noproxy '*' -v --head --connect-timeout 4 --max-time 6 --resolve mtalk.google.com:5228:$h_tls_ip https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
-  printf '%s\n' "$h_tls_log" | grep -Fq 'SSL certificate verify ok.' &&
-    printf '%s\n' "$h_tls_log" | grep -Fq 'host "mtalk.google.com" matched cert'
+  if printf '%s\n' "$h_tls_log" | grep -Fq 'SSL certificate verify ok.' &&
+      printf '%s\n' "$h_tls_log" | grep -Fq 'host "mtalk.google.com" matched cert'; then
+    return 0
+  fi
+  # Escalate only inside the existing 15-minute+ DNS/FCM cellular outage.
+  # The helper must authenticate this exact peer through Box before it may
+  # add a scoped per-GMS-UID/per-IP/5228 MARK rule for a second UID TLS test.
+  if command -v fcmu_proxy_tls_trial >/dev/null 2>&1; then
+    fcmu_proxy_tls_trial "$h_tls_ip" "$h_tls_uid" && return 0
+  fi
+  return 1
 }
 
 fcm_hosts_network_safe() {
@@ -88,7 +97,9 @@ fcm_hosts_dns_servers() {
 
 fcm_hosts_connection_verified() {
   [ "$(fcm_state)" = connected ] || return 1
-  h_ep=$(cat "$RUNDIR/fcm-observed.endpoint" 2>/dev/null)
+  # Do not rely on the stale pre-broadcast endpoint cache.
+  h_ep=$(run_timeout dumpsys activity service com.google.android.gms/.gcm.GcmService 2>/dev/null \
+    | grep -m1 'connected=' | sed 's/^[[:space:]]*//' || true)
   case "$h_ep" in connected=mtalk.google.com/*,port=*|connected=alt[0-9]*-mtalk.google.com/*,port=*) ;; *) return 1;; esac
   h_peer=$(printf '%s\n' "$h_ep" | sed 's@^[^/]*/@@;s/,port=.*//;s/^\[//;s/\]$//;s/^::ffff://')
   h_port=$(printf '%s\n' "$h_ep" | sed 's/^.*,port=//')
@@ -207,7 +218,9 @@ fcm_hosts_fallback() (
   htag="fcmu_dns_hosts_$$"
   hheld=0
   if fcm_hosts_wake_acquire "$htag"; then hheld=1; fi
-  trap '[ "$hheld" = 0 ] || fcm_hosts_wake_release "$htag"' EXIT
+  # If any guard, TLS, mount or reconnect check fails, remove only our
+  # own trial route. Never leave a speculative GMS proxy redirect behind.
+  trap '[ "$hheld" = 0 ] || fcm_hosts_wake_release "$htag"; command -v fcmu_proxy_abort >/dev/null 2>&1 && fcmu_proxy_abort' EXIT
   trap 'exit 1' HUP INT TERM
   hnet=$(dns_active_default_netid) || hfail default-netid
   run_timeout dumpsys connectivity 2>/dev/null | fcm_hosts_network_safe "$hnet" || hfail network-or-vpn
@@ -242,6 +255,7 @@ fcm_hosts_fallback() (
   fcm_hosts_recover_abandoned || { log_msg 'FCM guard: temporary resolver cleanup deferred; no recovery claimed'; exit 1; }
   [ ! -e "$(fcm_hosts_overlay_path)" ] || hfail overlay-remains
   if fcm_hosts_connection_verified "$huid"; then
+    command -v fcmu_proxy_commit >/dev/null 2>&1 && fcmu_proxy_commit
     log_msg "FCM guard: temporary resolver removed; native MCS reconnect verified netid=$hnet"
     rm -f "$DOWN_FILE" "$ATTEMPT_FILE" "$PATHLOG_FILE" "$DNSLOG_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" "$SOFT_RECONNECT_FILE"
     exit 0
