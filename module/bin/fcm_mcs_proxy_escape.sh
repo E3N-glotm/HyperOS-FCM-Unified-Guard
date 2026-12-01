@@ -50,8 +50,9 @@ fcmu_proxy_remove() {
 
 fcmu_proxy_state_read() {
   [ -r "$FCMU_PROXY_ROUTE_FILE" ] || return 1
-  p_net= p_uid= p_ip= p_since= p_mode= p_extra=
-  read -r p_net p_uid p_ip p_since p_mode p_extra < "$FCMU_PROXY_ROUTE_FILE" || return 1
+  p_boot= p_net= p_uid= p_ip= p_since= p_mode= p_extra=
+  read -r p_boot p_net p_uid p_ip p_since p_mode p_extra < "$FCMU_PROXY_ROUTE_FILE" || return 1
+  case "$p_boot" in ''|*[!A-Za-z0-9-]*) return 1;; esac
   case "$p_net:$p_uid:$p_since" in *[!0-9:]*|:*|*::*|*:) return 1;; esac
   case "$p_mode" in trial|committed) ;; *) return 1;; esac
   [ -z "$p_extra" ] || return 1
@@ -84,9 +85,13 @@ fcmu_proxy_reconcile() {
   fcmu_proxy_state_read || return 0
   current_net=$(dns_active_default_netid 2>/dev/null || true)
   current_uid=$(gms_uid_for_probe 2>/dev/null || true)
+  current_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
   now=$(date +%s)
-  if [ "$p_net" != "$current_net" ] || [ "$p_uid" != "$current_uid" ] ||
+  if [ "$p_boot" != "$current_boot" ] ||
+      [ "$p_net" != "$current_net" ] || [ "$p_uid" != "$current_uid" ] ||
+      [ "$p_since" -gt "$now" ] ||
       ! fcmu_proxy_box_ready ||
+      ! run_timeout dumpsys connectivity 2>/dev/null | fcm_hosts_network_safe "$current_net" ||
       { [ "$p_mode" = trial ] && [ $((now-p_since)) -ge 180 ]; }; then
     fcmu_proxy_remove "$p_uid" "$p_ip" || true
     rm -f "$FCMU_PROXY_ROUTE_FILE"
@@ -109,7 +114,7 @@ fcmu_proxy_abort() {
 fcmu_proxy_commit() {
   fcmu_proxy_state_read || return 0
   [ "$p_mode" = trial ] || return 0
-  printf '%s %s %s %s committed\n' "$p_net" "$p_uid" "$p_ip" "$p_since" > "$FCMU_PROXY_ROUTE_FILE"
+  printf '%s %s %s %s %s committed\n' "$p_boot" "$p_net" "$p_uid" "$p_ip" "$p_since" > "$FCMU_PROXY_ROUTE_FILE"
   log_msg "FCM guard: GMS MCS restored via TLS-verified, scoped Box TCP5228 path netid=$p_net ip=$p_ip"
 }
 
@@ -141,7 +146,9 @@ fcmu_proxy_tls_trial() {
   printf '%s\n' "$tls" | grep -Fq 'SSL certificate verify ok.' || return 1
   printf '%s\n' "$tls" | grep -Fq 'host "mtalk.google.com" matched cert' || return 1
   fcmu_proxy_insert "$uid" "$candidate" || return 1
-  printf '%s %s %s %s trial\n' "$current_net" "$uid" "$candidate" "$now" > "$FCMU_PROXY_ROUTE_FILE" || {
+  current_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+  case "$current_boot" in ''|*[!A-Za-z0-9-]*) fcmu_proxy_remove "$uid" "$candidate"; return 1;; esac
+  printf '%s %s %s %s %s trial\n' "$current_boot" "$current_net" "$uid" "$candidate" "$now" > "$FCMU_PROXY_ROUTE_FILE" || {
     fcmu_proxy_remove "$uid" "$candidate"
     return 1
   }
