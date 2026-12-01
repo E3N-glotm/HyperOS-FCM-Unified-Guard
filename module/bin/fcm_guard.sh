@@ -964,6 +964,14 @@ fcm_default_net_validated() {
 acquire_guard_lock || exit 0
 trap 'release_guard_lock' EXIT HUP INT TERM
 
+# Do not change the existing Box rules for healthy MCS. An opt-in
+# per-IP, certificate-verified cellular escape is only activated after the
+# native direct transport has failed during an established outage.
+if [ -r "$MODDIR/bin/fcm_mcs_proxy_escape.sh" ]; then
+  . "$MODDIR/bin/fcm_mcs_proxy_escape.sh"
+  fcmu_proxy_reconcile
+fi
+
 # alpha31: recover only our abandoned temporary resolver overlay.
 if [ -r "$MODDIR/bin/fcm_dns_hosts_fallback.sh" ]; then
   . "$MODDIR/bin/fcm_dns_hosts_fallback.sh"
