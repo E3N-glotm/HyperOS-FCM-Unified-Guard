@@ -75,6 +75,19 @@ class BoxRescueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             boxfix.construct(self.parse(), outbound="nonexistent")
 
+    def test_selector_direct_fallback_rejected(self):
+        self.base["outbounds"][0]["outbounds"].append("direct")
+        with self.assertRaises(ValueError):
+            boxfix.construct(self.parse())
+
+    def test_unknown_or_cyclic_proxy_node_rejected(self):
+        self.base["outbounds"][0]["outbounds"] = ["nonexistent"]
+        with self.assertRaises(ValueError):
+            boxfix.construct(self.parse())
+        self.base["outbounds"][0]["outbounds"] = ["AIGC"]
+        with self.assertRaises(ValueError):
+            boxfix.construct(self.parse())
+
     def test_missing_route_rejected(self):
         del self.base["route"]["rules"]
         with self.assertRaises(ValueError):
