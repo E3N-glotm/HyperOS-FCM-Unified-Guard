@@ -55,8 +55,12 @@ printf '%s\n' 1796071000 > "$DOWN_FILE"
 fcmu_proxy_tls_trial 142.250.107.188 10139 ||
   fail "cert-validated selected IP not accepted"
 [ -f "$T/active-route" ] || fail "scoped NAT REDIRECT missing"
-grep -q -- '-t nat -I OUTPUT .* -d 142.250.107.188/32 .* --uid-owner 10139 .*--dport 5228 .*fcmu-mcs-cell-escape .* -j REDIRECT --to-ports 2335' "$T/rules.log" ||
-  fail "rescue redirect not limited to one UID, IP, port and local ingress"
+grep -Fq -- '-t nat -I OUTPUT ' "$T/rules.log" ||
+  fail "NAT OUTPUT redirect not inserted"
+grep -Fq -- '-d 142.250.107.188/32 -m owner --uid-owner 10139 ' "$T/rules.log" ||
+  fail "redirect destination/UID not scoped"
+grep -Fq -- '--dport 5228 -m comment --comment fcmu-mcs-cell-escape -j REDIRECT --to-ports 2335' "$T/rules.log" ||
+  fail "redirect TCP port, owner marker or dedicated ingress not scoped"
 if grep -Eq ' -t mangle | -j MARK ' "$T/rules.log"; then
   fail "old Box direct-only MARK unexpectedly used"
 fi
