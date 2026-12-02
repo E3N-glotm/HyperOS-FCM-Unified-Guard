@@ -42,13 +42,30 @@ def construct(raw: bytes, *, port: int = 2335, outbound: str = "AIGC") -> bytes:
     outbounds = base.get("outbounds")
     if not isinstance(outbounds, list):
         raise ValueError("sing-box outbounds missing")
-    selected = [
-        o for o in outbounds if isinstance(o, dict) and o.get("tag") == outbound
-    ]
-    if len(selected) != 1 or selected[0].get("type") in (
-        "direct", "block", "reject"
-    ):
-        raise ValueError("explicit non-direct outbound not found uniquely")
+    by_tag = {
+        item.get("tag"): item for item in outbounds
+        if isinstance(item, dict) and isinstance(item.get("tag"), str)
+    }
+    if len(by_tag) != len(outbounds):
+        raise ValueError("outbound tags must be unique")
+    def has_only_remote_proxy_paths(tag: str, visiting: frozenset[str]) -> bool:
+        if tag in visiting or tag not in by_tag:
+            return False
+        item = by_tag[tag]
+        kind = item.get("type")
+        if kind in (None, "direct", "block", "reject"):
+            return False
+        if kind in ("selector", "urltest"):
+            child_tags = item.get("outbounds")
+            return (isinstance(child_tags, list) and bool(child_tags) and
+                    all(isinstance(child, str) and
+                        has_only_remote_proxy_paths(child, visiting | {tag})
+                        for child in child_tags))
+        # A genuinely remote egress (e.g. SOCKS/Trojan/VLESS) still needs an
+        # actual TLS handshake to the MCS destination before a live failover.
+        return True
+    if not has_only_remote_proxy_paths(outbound, frozenset()):
+        raise ValueError("selected outbound is direct, ambiguous or may fall back to direct")
     if any(
         isinstance(i, dict) and
         (i.get("tag") == TAG or i.get("listen_port") == port)
