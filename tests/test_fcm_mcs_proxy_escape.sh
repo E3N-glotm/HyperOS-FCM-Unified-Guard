@@ -24,11 +24,11 @@ log_msg() { printf '%s\n' "$*" >> "$T/module.log"; }
 iptables() {
   printf '%s\n' "$*" >> "$T/rules.log"
   case " $* " in
-    *" -C BOX_LOCAL "*)
+    *" -C OUTPUT "*)
       [ -f "$T/active-route" ] ;;
-    *" -I BOX_LOCAL "*)
+    *" -I OUTPUT "*)
       touch "$T/active-route" ;;
-    *" -D BOX_LOCAL "*)
+    *" -D OUTPUT "*)
       rm -f "$T/active-route" ;;
     *) return 1;;
   esac
@@ -37,8 +37,6 @@ mock_bb() {
   # Model curl's real exit 1 on an MCS socket's non-HTTP response. Only
   # certificate and hostname verification determine TLS identity.
   case "$*" in
-    *'su -g 0 0 -c'*)
-      [ "${TEST_ROOT_CERT:-1}" = 1 ] || { echo 'curl: (35) TLS handshake failed'; return 1; };;
     *'su -s /system/bin/sh 10139 -c'*)
       [ "${TEST_GMS_CERT:-1}" = 1 ] || { echo 'curl: (7) could not connect'; return 1; };;
     *) fail "unexpected BB invocation $*";;
@@ -56,11 +54,16 @@ printf '%s\n' 1796071000 > "$DOWN_FILE"
 # GMS UID TLS succeeds exclusively through the mock scoped route.
 fcmu_proxy_tls_trial 142.250.107.188 10139 ||
   fail "cert-validated selected IP not accepted"
-[ -f "$T/active-route" ] || fail "scoped MARK missing"
-grep -q -- '-I BOX_LOCAL .*--uid-owner 10139.*142.250.107.188' "$T/rules.log" &&
-  fail "unexpected order check: destination precedes owner in actual call"
-grep -q -- '-I BOX_LOCAL .* -d 142.250.107.188/32 .* --uid-owner 10139 .*--dport 5228 .*fcmu-mcs-cell-escape' "$T/rules.log" ||
-  fail "route is not restricted to exact UID, IP and port"
+[ -f "$T/active-route" ] || fail "scoped NAT REDIRECT missing"
+grep -Fq -- '-t nat -I OUTPUT ' "$T/rules.log" ||
+  fail "NAT OUTPUT redirect not inserted"
+grep -Fq -- '-d 142.250.107.188/32 -m owner --uid-owner 10139 ' "$T/rules.log" ||
+  fail "redirect destination/UID not scoped"
+grep -Fq -- '--dport 5228 -m comment --comment fcmu-mcs-cell-escape -j REDIRECT --to-ports 2335' "$T/rules.log" ||
+  fail "redirect TCP port, owner marker or dedicated ingress not scoped"
+if grep -Eq ' -t mangle | -j MARK ' "$T/rules.log"; then
+  fail "old Box direct-only MARK unexpectedly used"
+fi
 BOOT_ID=$(cat /proc/sys/kernel/random/boot_id)
 grep -Fq "$BOOT_ID 216 10139 142.250.107.188 1796072000 trial" "$FCMU_PROXY_ROUTE_FILE" ||
   fail "owned rule not recorded"
@@ -68,13 +71,8 @@ fcmu_proxy_abort
 [ ! -e "$T/active-route" ] && [ ! -e "$FCMU_PROXY_ROUTE_FILE" ] ||
   fail "failed trial not rolled back"
 
-# No route if the root proxy path lacks Google TLS hostname validation.
-TEST_ROOT_CERT=0
-export TEST_ROOT_CERT
-if fcmu_proxy_tls_trial 142.250.107.188 10139; then fail "unauthenticated root route accepted"; fi
-[ ! -e "$T/active-route" ] || fail "changed firewall for unverified TLS"
-TEST_ROOT_CERT=1
-export TEST_ROOT_CERT
+# Do not use the root UID generic Box route as the rescue TLS proof;
+# it would still be routed DIRECT, not via the dedicated inbound.
 TEST_GMS_CERT=0
 export TEST_GMS_CERT
 if fcmu_proxy_tls_trial 142.250.107.188 10139; then fail "GMS route incorrectly certified"; fi
@@ -104,4 +102,4 @@ TEST_NET=217; export TEST_NET
 fcmu_proxy_reconcile
 [ ! -e "$T/active-route" ] && [ ! -e "$FCMU_PROXY_ROUTE_FILE" ] ||
   fail "new network retained previous MCS mark"
-echo 'PASS: exact peer/UID/port TLS-scoped cellular proxy trial, rollback and network-change removal'
+echo 'PASS: GMS-only NAT REDIRECT is TLS-attested, rollback-safe and network-bound'
