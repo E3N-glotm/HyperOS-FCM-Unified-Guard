@@ -129,10 +129,12 @@ fcmu_proxy_commit() {
   log_msg "FCM guard: GMS MCS restored via TLS-verified, scoped Box TCP5228 path netid=$p_net ip=$p_ip"
 }
 
-# The native GMS-UID direct TLS probe has *already failed* before this
-# routine is called. Only after a root Box-captured TLS handshake authenticates
-# the candidate as mtalk.google.com do we grant a single per-IP GMS route
-# through Box, then independently test it using the actual GMS UID.
+# The native GMS-UID direct TLS probe has already failed. The
+# generic Box route also selects DIRECT and is not suitable as an independent
+# proxy proof. Only a separately configured, live, sing-box-owned rescue
+# ingress may receive a single GMS-UID/IPv4/5228 NAT redirect. Authenticate
+# the selected Google endpoint through this ingress as the actual GMS UID,
+# or immediately remove the rule without touching other app traffic.
 fcmu_proxy_tls_trial() {
   candidate=$1; uid=$2
   fcmu_proxy_ipv4 "$candidate" || return 1
