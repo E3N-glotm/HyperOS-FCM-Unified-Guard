@@ -10,6 +10,8 @@
 
 FCMU_PROXY_ROUTE_FILE=$RUNDIR/fcm_mcs_proxy_route.state
 FCMU_PROXY_COMMENT=fcmu-mcs-cell-escape
+FCMU_PROXY_RESCUE_PORT=2335
+FCMU_PROXY_INGRESS_TAG=fcmu-gms-rescue-in
 
 fcmu_proxy_ipv4() {
   echo "$1" | awk -F. '
@@ -30,10 +32,14 @@ fcmu_proxy_rule() {
   case "$uid" in ''|*[!0-9]*) return 1;; esac
   [ "$uid" -ge 10000 ] 2>/dev/null || return 1
   fcmu_proxy_ipv4 "$ip" || return 1
-  iptables -w 5 -t mangle "$action" BOX_LOCAL \
+  # An extra MARK inside BOX_LOCAL is insufficient: the Box route still
+  # sends all 5228/mtalk traffic DIRECT. Redirect only this verified GMS
+  # socket to the dedicated local inbound whose *first* rule selects AIGC.
+  # No global 5228 policy, no new kernel route table or DNS modification.
+  iptables -w 5 -t nat "$action" OUTPUT \
     -p tcp -d "$ip/32" -m owner --uid-owner "$uid" \
     -m tcp --dport 5228 -m comment --comment "$FCMU_PROXY_COMMENT" \
-    -j MARK --set-xmark 0x1000000/0x1000000 >/dev/null 2>&1
+    -j REDIRECT --to-ports "$FCMU_PROXY_RESCUE_PORT" >/dev/null 2>&1
 }
 
 fcmu_proxy_insert() {
@@ -67,11 +73,16 @@ fcmu_proxy_box_ready() {
   case "$pid" in ''|*[!0-9]*) return 1;; esac
   [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = sing-box ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  ip -4 rule show 2>/dev/null |
-    grep -Fq 'fwmark 0x1000000/0x1000000 lookup 2024' || return 1
-  ip -4 route show table 2024 2>/dev/null |
-    grep -Fq 'local default dev lo' || return 1
-  # Need the explicit native UID bypass we are selectively overriding.
+  # A separate configured listener is required. If Box was not safely
+  # reloaded with the isolated ingress, this feature is wholly inactive.
+  [ -r /data/adb/box/sing-box/config.json ] || return 1
+  grep -Fq "\"tag\": \"$FCMU_PROXY_INGRESS_TAG\"" \
+    /data/adb/box/sing-box/config.json || return 1
+  listener=$(run_timeout ss -Hlnpt "( sport = :$FCMU_PROXY_RESCUE_PORT )" 2>/dev/null) || return 1
+  printf '%s\n' "$listener" | grep -Fq "127.0.0.1:$FCMU_PROXY_RESCUE_PORT" || return 1
+  printf '%s\n' "$listener" | grep -Fq "pid=$pid," || return 1
+  # The original GMS-only direct bypass remains unchanged; NAT OUTPUT
+  # redirects only the (uid,peerIP,tcp5228) authenticated rescue trial.
   fcm_rule_count "$(gms_uid_for_probe)" |
     awk '$1>0 {good=1} END {exit !good}' || return 1
   return 0
@@ -141,10 +152,11 @@ fcmu_proxy_tls_trial() {
   # No parallel or inherited previous changes. Own only one trial route.
   [ ! -e "$FCMU_PROXY_ROUTE_FILE" ] || return 1
   fcmu_proxy_rule -C "$uid" "$candidate" && return 1
-  tls=$("$BB" timeout -k 1 9 su -g 0 0 -c \
-    "/system/bin/curl --noproxy '*' -v --head --connect-timeout 3 --max-time 6 --resolve mtalk.google.com:5228:$candidate https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
-  printf '%s\n' "$tls" | grep -Fq 'SSL certificate verify ok.' || return 1
-  printf '%s\n' "$tls" | grep -Fq 'host "mtalk.google.com" matched cert' || return 1
+  # Do NOT pre-test as UID 0 via the generic Box inbound: it matches
+  # the legacy direct-only FCM rule and cannot prove an AIGC fallback.
+  # After installing our precise GMS-only redirect, test an authenticated
+  # TLS handshake *as the GMS UID* through the dedicated inbound instead.
+  # Failures remove the exact rule and never modify Box's regular routes.
   fcmu_proxy_insert "$uid" "$candidate" || return 1
   current_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
   case "$current_boot" in ''|*[!A-Za-z0-9-]*) fcmu_proxy_remove "$uid" "$candidate"; return 1;; esac
@@ -156,9 +168,11 @@ fcmu_proxy_tls_trial() {
     "/system/bin/curl --noproxy '*' -v --head --connect-timeout 3 --max-time 6 --resolve mtalk.google.com:5228:$candidate https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
   if printf '%s\n' "$tls" | grep -Fq 'SSL certificate verify ok.' &&
       printf '%s\n' "$tls" | grep -Fq 'host "mtalk.google.com" matched cert'; then
-    log_msg "FCM guard: mobile GMS direct MCS TLS failed but scoped Box MCS TLS passed, ip=$candidate netid=$current_net; trying temporary resolver repair"
+    log_msg "FCM guard: GMS UID MCS TLS authenticated through dedicated Box rescue ingress, ip=$candidate netid=$current_net; trying temporary resolver repair"
     return 0
   fi
+  reason=$(printf '%s\n' "$tls" | grep -m1 '^curl: ' | cut -c1-130 || true)
+  log_msg "FCM guard: isolated Box MCS TLS attempt failed reason=${reason:-unverified}; scoped NAT rule removed"
   fcmu_proxy_abort
   return 1
 }
