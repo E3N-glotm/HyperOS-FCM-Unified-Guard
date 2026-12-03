@@ -1,0 +1,464 @@
+[
+  {
+    "path": "INTEGRATED_CANDIDATE.md",
+    "sha256": "4c833c84893ce30bcfeec7ddcc74c875ce8fd6706912df4dc19a5a95ff0baa3a",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "LICENSES/FCM-Live-GPL-3.0.txt",
+    "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "LICENSES/Unified-Core-MIT.txt",
+    "sha256": "94520ddc59e09719b75a039defc716afbbe0fdc334100122d92a12cdd77fa991",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "STATIC_EXPERIMENT.md",
+    "sha256": "5b32f0c7783ba9aa7e9b98a48d5e6aefcd20fb61aedf93d0d9c1b9d5a8ad69e1",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "action.sh",
+    "sha256": "ca9a4e206869e5133ada9baf2dc8a6a69cd19fc6426ea1689ec9bf5eb85a4609",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "backend/powerkeeper-capabilities.tsv",
+    "sha256": "82da8614146d560c687d780e008c628994bddd02ff84eef9b0657a14fafcb107",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "backend/powerkeeper-packages.list",
+    "sha256": "6ad25cf3489d5c5d74e7f4bada5cf4e4fa41eea515adc7b5c9c76e8553090c72",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/build_backend.sh",
+    "sha256": "6d26925b7a54ad04613c70c3ee98bc20f0283864975986925eef76789bace97a",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/capability_report.sh",
+    "sha256": "efc8bea26aecddc0bc15ff9864c3b2c32b5950b9c0940f28fe8604433aed2870",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/deviceidle_policy.sh",
+    "sha256": "14434866e06099569928fc4d13ae771f36a88e44b96386fe1b07df85156e590f",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_event_worker.sh",
+    "sha256": "6cfa8cbdb7444badaecf4c438de0720ea5a7c8607f6f8f1b3abb5c5ff0be6c99",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_guard.sh",
+    "sha256": "d5f7458c737043aad1574c3f21d246bcd568b935fd542a70a5e1ae53fc015bc1",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/health_status.sh",
+    "sha256": "8d0da197e7e36948c97216781975fc65f896566d7d0157a4ff4e03bd90fbf74c",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/inotify_handler.sh",
+    "sha256": "30ce055fce119224250dfc71145e4d013169516efd17445f0d80c53b451f8b8b",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/lib.sh",
+    "sha256": "e31ceca3d2bbe9ad2719b59c559b154ab8361b71c7652c711db12093c78bbaa0",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/maintenance_worker.sh",
+    "sha256": "7459e30ff692e588edc19fecec9d1daa532507682a308be4d05838d63f46a337",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/milletctl",
+    "sha256": "ce2c43b70cee6e5c82f1613a16d44e7c73c412570f731058e90761ae72bd067e",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/powerkeeper_probe.sh",
+    "sha256": "8294ffe8b1f999cb47a441a70676eaa05504cdaa3fc192c389fa0193e36fb9c8",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/powerkeeper_processes.sh",
+    "sha256": "c60631c3fecd3db1e59b8a6e82e38fbfdeba097e5b308853382304bdb5c2061c",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/reconcile.sh",
+    "sha256": "d1b842c8a2e2655e4b58323179025e577518d636d99e2a7adc0812b5dee96d05",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/runtime_workers.sh",
+    "sha256": "4041e75d316df2ecb5f6d745557cac60d73f6ec7b4f1dc129eb42572961b58e5",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/settings_worker.sh",
+    "sha256": "e841fe0b8458aa11acaf20a12898a47bf5532c98a356c31be1974a3dab82a656",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/static_common.sh",
+    "sha256": "d58c902043bb6001c2d60b133a494c8cd9457314faefcef0482b73a4bb9d4766",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/static_status.sh",
+    "sha256": "d2c535d28d6311cf12f44d0318e9799c142c86ce8cfd1e5cf1ec9a1a5d4904ab",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/swipe_unstop_worker.sh",
+    "sha256": "64faf162d4dc07d09e5756ba9d72f39ecd2128f39ea92c01a22b4583249482c5",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/unified_event_worker.sh",
+    "sha256": "e66c0977a3bbb7793f383d6145d8912c176044f8479d492d339c16fc6e2ee749",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/wechat_fcm_refresh.sh",
+    "sha256": "0b27ed37488e793cb4fc9d58bf8f3509585c954f2eea0b6ce2427f63c6d4a557",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "core-service.sh",
+    "sha256": "2547e56360303dcb04f24f3a5554d641eec12b7d6a9f5b0e3b6c4bf3101d64f0",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "customize.sh",
+    "sha256": "c298598bea60074084fabfaec64ffecdab415b788e61cfcff15a33bd6ae9b219",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "module.prop",
+    "sha256": "04994f5b69a4626cf2ec4210537aec479c19a41cf077e34590a126ce3d868ecb",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "post-fs-data.sh",
+    "sha256": "93ab3875974074d4bfd5b4080c2d6a4454525a1ac686553758c200049bc1e2eb",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "powerkeeper-runtime.dex",
+    "sha256": "c0a65204ca7ddcc176a13d09fe8daf48d23875b5ea02c8fa874b01bd2f365f56",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "profile.conf",
+    "sha256": "dafb037a500120d87b02abc064024140c9421d0891098d41da41a23bdcc11c4e",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "service.sh",
+    "sha256": "497fb60c0c45c4d33950507e08a0859c198ea76102617ded2780ddd7ae911dc7",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "skip_mount",
+    "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "tools/patcher.jar",
+    "sha256": "f9eacce6598ec047d1d2baaf59e3d21f70cfff1cf85482d709211e2665b9bd08",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "tools/policy.dex",
+    "sha256": "c082009b9cff3332e16cd3047a1430df2a64a16eddbaa0fadf2cb19d71ec1401",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "tools/verify.jar",
+    "sha256": "7297073c70f2f0eae7e471d975357aa71b384dada88e1c2190da619120b4f4d0",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "uninstall.sh",
+    "sha256": "f668ae565a89db20ad30591097924708d777fe9c39da4d926ab001c945de9a1a",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "zygisk/arm64-v8a.so",
+    "sha256": "ef2d66bb7d8053e40f91410399997ce4eb571f15d809320d07ddd8d907c3119c",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcmu_alarm_wait",
+    "sha256": "133d20f36f60ab5548de3f4b43a0ef6b1931557fbe63de092464124b796a22f1",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA10_WAKEUP.txt",
+    "sha256": "910c0bbceb7ab7ca057c14a70613481a18c3b3e77657b718364d807db47964fc",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA11_DNS_RECOVERY.txt",
+    "sha256": "cf9ab2c6929a3a0570175088375cbe8042a15e93d81b625bbe9a04779ca8cacd",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA12_MCS_STABILITY.txt",
+    "sha256": "eee96f66a453af3d5bee5cc00874d8f11be8c4a8ea4a5177a126d30f298931b3",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA13_PK_DNS_PARITY.txt",
+    "sha256": "50ea27b054fcc6e3f29b56c5f59dc031dc04bc55befe0d761bee18f774d521e4",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA14_PK_RUNTIME_REPAIR.txt",
+    "sha256": "6a2e6d1576f8084d7c878a041a9e17461c2860b1e35d86021ba42fe8c4526701",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA15_PK_EVIDENCE_FIX.txt",
+    "sha256": "210743c2879707b9fa7e6f6cb1977bafd7a99c686f6a64ad9947da940fc87715",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_dns_box_repair.sh",
+    "sha256": "5c04b8dcb3a47b1a9a3539fc281254136e34b367abe844dce9a6054bfafb1340",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA16_FCM_DNS_PROXY_RECOVERY.txt",
+    "sha256": "cdc2a594cf93dd69bed1cc5b30f0e3791a321fabe9c89526e478d6660286e4dc",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA17_GMS_UID_DNS_DIFFERENTIAL.txt",
+    "sha256": "78ed0eac77ca2d001cc2405fe4e7c01cbb1ecd9c019789bdc3d181f1079c7705",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_dns_differential_diag.sh",
+    "sha256": "dd57d89d93d78ebbbb1b09ab8bc8cc17b40ccfdf7b2f78c5e6921e2bc94e90e1",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA18_DNS_FORENSICS_READONLY.txt",
+    "sha256": "c0d5d8c6012169eb3136bd7785ecd11129a8b4ae3fd3c277f290ef0ce0b286e1",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA19_BOX_PID_EOF_BUGFIX.txt",
+    "sha256": "27ceb69c2ab68d5d48df4696258a200575d94ffa5b4880950e9326605db73c3d",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA20_EVIDENCE_ONLY_STATUS.txt",
+    "sha256": "5e08c9f50337ffcc7f45dfe264b7445e3824015f7f64db7f22e635aee70995ae",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA21_CROSS_ROM_WHITELIST_EVIDENCE.txt",
+    "sha256": "6414025ed0b59490323857eb6d21200d92fabc9badbc769a4c44365dbafa5159",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA22_ANDROID17_DNS_RESOLVER_RECOVERY.txt",
+    "sha256": "2cdbd0fcebd4e46b2162fb1c3fb121779972d08c756aaea2dc8768c6e1b6cad7",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA23_DNS_ROUTE_SPLIT_AND_OUTAGE_SINGLE_SHOT.txt",
+    "sha256": "9f17c93c920e72bbeca9d7a87b84ce0476e52be590da4cc303748e8d8f09782d",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA24_BOUNDED_NATIVE_DNS_RECOVERY.txt",
+    "sha256": "693e1c5c4342946288d3645b8dc35998c6591fbced2e2f3dfb6d67fe996f07ba",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/pk_boot_guard.sh",
+    "sha256": "dd650654768449a1457fe8609fbf468f90ed69406f13ada61b4b420d4bf0ff74",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA25_POWERKEEPER_BOOT_RECOVERY.txt",
+    "sha256": "1b7a16acf4d16efb075a3724d39fd84509e1ed97e466f93b5788c08f71dccb3a",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA26_BOOT_ALARM_DNS.txt",
+    "sha256": "92a784a7b53e093b6b43207e74dd557a12bd947650dcda54ddf3881816eb1cd7",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA27_CELLULAR_RECOVERY.txt",
+    "sha256": "f0ea7d23a9b6d28874c39210b8499d78f827e2f2d09fc906c4ccdb0c8bc290ec",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA28_CELLULAR_RECOVERY.txt",
+    "sha256": "9b4a642680c8d09a4caa7a3a79735dcf3153bdf69ec1cc7509d8d6cf42d409b9",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA29_LARGE_DUMP_RECOVERY.txt",
+    "sha256": "d0679389f7effd5b2c98da86e27ab6d40358d9af7eb72ecdecba2c41138f48c6",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_socket_keepalive.sh",
+    "sha256": "c9c50e5a345597790e7eda1fb7eed08727bc4de4baec90f8ee85f89d3b12855d",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcmu_socket_keepalive",
+    "sha256": "023a4230eb395a03c58576ba966455dcb3b27fff27112f5508792fe594b8e80b",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA30_MCS_TCP_KEEPALIVE.txt",
+    "sha256": "53698b894b08ac3f22c79866c9c6e4faf3033a3c25e4023a125135a4de363c2b",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_dns_hosts_fallback.sh",
+    "sha256": "a02adac24aca9af80dcd19006742359924275a5c4edb8c42440a31ffbeb111a4",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA31_NATIVE_DNS_RECOVERY.txt",
+    "sha256": "f0de45494291a99e92ba80ce4fd1dea20bf54fcafb461b03a0fafde6c646888e",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA32_DNS_RECOVERY_BUDGET.txt",
+    "sha256": "6b7bd057c0690f45c1807eafab512874da5e33d2881979ee445e9283b7cd1f73",
+    "mode": 25165824,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA33_AUTONOMOUS_FCM_RECOVERY.txt",
+    "sha256": "eddb4d97cd85aa65b0ffc98b4dfdcb419487c17ddf3570178eb7de92227edffb",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_network_state.sh",
+    "sha256": "5494ddcf28ff88e51b4f4b4b6a55facac50c73c6ffe5811445606ca80ccae162",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA34_OFFLINE_BOOT_HEALTH.txt",
+    "sha256": "e6c6bb31337487a0b968c37576ce482607c9c89501c6c29245cb1b03947fee76",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "bin/fcm_mcs_proxy_escape.sh",
+    "sha256": "1cd0b3b88afbcd94a01244eed84fdbd33e20e9fd27d95fd8c76dd93ca1dbf381",
+    "mode": 2179792896,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA35_CELLULAR_MCS_PROXY_ESCAPE.txt",
+    "sha256": "12307c6eeb33d1b0df440424125360a2bd957aa3af8108a055a119ed8f0caea6",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA36_DIRECT_RECOVERY.txt",
+    "sha256": "8c5063646cc61fd7c5a1cbd2c90fc268175bba59d7fa0a7b7fc94d1950fcf6eb",
+    "mode": 2175008768,
+    "create_system": 3
+  },
+  {
+    "path": "ALPHA37_IPV4_RECOVERY.txt",
+    "sha256": "2ffa7dc914cdee98692a127866becfae354b80d84de56612a861bd5946d5f06b",
+    "mode": 2175008768,
+    "create_system": 3
+  }
+]

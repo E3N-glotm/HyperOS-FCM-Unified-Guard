@@ -40,6 +40,7 @@ count_kills() { if [ -f "$T/kills.log" ]; then wc -l < "$T/kills.log" | tr -d ' 
 run_case 5400 fail
 [ -e "$T/run/fcm_dns_fail.epoch" ] || { echo 'FAIL: DNS failure not recorded'; exit 1; }
 [ "$(count_kills)" -eq 0 ] || { echo 'FAIL: restarted while DNS failed'; exit 1; }
+[ "$(wc -l < "$T/soft.log")" -eq 1 ] || { echo 'FAIL: repeated soft recovery on one DNS-failed pass'; exit 1; }
 run_case 5500 ok
 [ -s "$T/run/fcm_dns_recovered_since.epoch" ] || { echo 'FAIL: no DNS stability timer'; exit 1; }
 [ "$(count_kills)" -eq 0 ] || { echo 'FAIL: restart before stable DNS'; exit 1; }

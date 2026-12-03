@@ -1,0 +1,58 @@
+name: Validate HyperOS FCM Unified Guard alpha37 release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/alpha37-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: alpha37-validate
+  cancel-in-progress: false
+jobs:
+  validate-alpha37:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify scripts and recovery behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in module/*.sh module/bin/*.sh static-patch/overlay/*.sh static-patch/overlay/bin/*.sh; do sh -n "$f"; done
+          for f in \
+            tests/test_pk_boot_guard_alpha25.sh \
+            tests/test_fcm_uid_route_alpha12.sh \
+            tests/test_fcm_dns_recovery_alpha11.sh \
+            tests/test_fcm_guard_policy.sh \
+            tests/test_mcs_443_auto_recovery.sh \
+            tests/test_fcm_offline_boot_health.sh \
+            tests/test_fcm_mcs_proxy_escape.sh \
+            tests/test_fcm_direct_recovery_alpha36.sh \
+            tests/test_fcm_tls_stage_alpha37.sh \
+            tests/test_fcm_soft_reconnect_cellular.sh \
+            tests/test_fcm_runtime.sh \
+            tests/test_gtalk_single_event_worker.sh \
+            tests/test_worker_identity.sh \
+            tests/test_settings_fail_closed.sh \
+            tests/test_scope_boundaries.sh
+          do
+            sh "$f"
+          done
+          for f in tests/test_*.py; do python3 "$f"; done
+      - name: Rebuild from immutable official alpha35 and verify tested payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=HyperOS-FCM-Unified-Guard-v0.4.0-alpha.35-integrated.zip
+          OUT=dist/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.37-integrated.zip
+          gh release download v0.4.0-alpha.35 --pattern "$BASE" --dir "$RUNNER_TEMP"
+          python3 tools/package_alpha37.py "$RUNNER_TEMP/$BASE" "$OUT"
+          (cd dist && sha256sum -c *.sha256)
+          python3 tools/verify_alpha37_payload.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FCM-Unified-Guard-alpha37-validated
+          path: dist/*
+          if-no-files-found: error

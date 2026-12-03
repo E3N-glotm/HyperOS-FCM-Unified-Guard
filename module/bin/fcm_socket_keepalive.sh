@@ -64,6 +64,16 @@ fcm_socket_keepalive() {
       && [ $((sk_now-sk_last)) -lt 600 ]; then
     return 0
   fi
+  # Remember only an observed GMS-owned established peer. No extra socket
+  # scans, network probes or wakes; cache is never a trust anchor.
+  # An outage must re-authenticate this address with Google TLS before use.
+  case "$sk_ip" in
+    *:*) ;;
+    *.*.*.*)
+      (umask 077; printf '%s %s %s\n' "$sk_now" "$sk_ip" "$sk_uid" > "$RUNDIR/fcm-last-mcs-peer.tmp.$$" &&
+        mv -f "$RUNDIR/fcm-last-mcs-peer.tmp.$$" "$RUNDIR/fcm-last-mcs-peer.state") || true
+      ;;
+  esac
   if sk_out=$(run_timeout "$sk_helper" apply "$@" "$sk_ip" "$sk_port" 2>&1); then
     printf '%s %s ok\n' "$sk_key" "$sk_now" > "$sk_state"
     if [ "$sk_key" != "$sk_previous" ] || [ "$sk_result" != ok ]; then

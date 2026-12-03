@@ -52,23 +52,36 @@ fcm_hosts_recover_abandoned() {
     "$MODDIR/bin/fcm_dns_hosts_fallback.sh" --fcmu-hosts-cleanup
 }
 
+fcm_hosts_tls_failure_reason() (
+  # Classify failure without retaining bulky TLS transcripts or secrets.
+  # Never downgrade authentication or create a proxy route.
+  case "$1" in
+    *'certificate verify failed'*|*'SSL certificate problem'*|*'does not match'*) h_tls_reason=certificate;;
+    *'Connection timed out'*|*'Operation timed out'*|*'Timeout was reached'*)
+      # Curl's time_connect excludes TLS. If timing is unavailable, remain
+      # unknown rather than asserting the SYN or handshake failed.
+      h_tcp_stage=$(printf '%s\n' "$1" | awk '/^FCMU_TCP=[0-9.]+ FCMU_TLS=[0-9.]+$/ {sub(/^FCMU_TCP=/,"",$1); sub(/^FCMU_TLS=/,"",$2); if($1+0==0) print "tcp-connect-timeout"; else if($2+0==0) print "tls-handshake-timeout"; else print "post-tls-timeout"; exit}')
+      h_tls_reason=${h_tcp_stage:-timeout-unclassified};;
+    *'Failed to connect'*|*'Network is unreachable'*|*'Connection refused'*) h_tls_reason=tcp-unreachable;;
+    *'SSL connect error'*|*'SSL_ERROR'*|*'TLS handshake'*) h_tls_reason=tls-handshake;;
+    *) h_tls_reason=unverified;;
+  esac
+  printf '%s\n' "$h_tls_reason"
+)
+
 fcm_hosts_tls_ready() {
   h_tls_ip=$1; h_tls_uid=$2
   [ -x /system/bin/curl ] || return 1
   case "$h_tls_ip" in ''|*[!0-9.]*) return 1;; esac
   case "$h_tls_uid" in ''|*[!0-9]*) return 1;; esac
   h_tls_log=$("$BB" timeout -k 1 8 su -s /system/bin/sh "$h_tls_uid" -c \
-    "/system/bin/curl --noproxy '*' -v --head --connect-timeout 4 --max-time 6 --resolve mtalk.google.com:5228:$h_tls_ip https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
+    "/system/bin/curl -4 --noproxy '*' -v --head --connect-timeout 4 --max-time 6 --resolve mtalk.google.com:5228:$h_tls_ip -w 'FCMU_TCP=%{time_connect} FCMU_TLS=%{time_appconnect}\n' https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
   if printf '%s\n' "$h_tls_log" | grep -Fq 'SSL certificate verify ok.' &&
       printf '%s\n' "$h_tls_log" | grep -Fq 'host "mtalk.google.com" matched cert'; then
     return 0
   fi
-  # Escalate only inside the existing 15-minute+ DNS/FCM cellular outage.
-  # The helper must authenticate this exact peer through Box before it may
-  # add a scoped per-GMS-UID/per-IP/5228 MARK rule for a second UID TLS test.
-  if command -v fcmu_proxy_tls_trial >/dev/null 2>&1; then
-    fcmu_proxy_tls_trial "$h_tls_ip" "$h_tls_uid" && return 0
-  fi
+  h_tls_reason=$(fcm_hosts_tls_failure_reason "$h_tls_log")
+  log_msg "FCM guard: direct MCS TLS rejected ip=$h_tls_ip reason=$h_tls_reason"
   return 1
 }
 
@@ -153,20 +166,53 @@ fcm_hosts_query() {
     *) return 1;;
   esac
 }
+# A recently observed GMS socket may provide a useful recovery candidate
+# when DNS answers are stale or point at an unreachable server. Expire it,
+# bind to actual package UID, and require a new authenticated direct TLS test.
+fcm_hosts_cached_peer() (
+  hc_uid=$1
+  hc_file="$RUNDIR/fcm-last-mcs-peer.state"
+  [ -r "$hc_file" ] || exit 1
+  read -r hc_seen hc_ip hc_owner hc_extra < "$hc_file" || exit 1
+  [ -z "$hc_extra" ] && [ "$hc_owner" = "$hc_uid" ] || exit 1
+  case "$hc_seen" in ''|*[!0-9]*) exit 1;; esac
+  hc_now=$(date +%s)
+  [ "$hc_now" -ge "$hc_seen" ] && [ $((hc_now-hc_seen)) -le 86400 ] || exit 1
+  [ "$(printf '%s\n' "$hc_ip" | fcm_hosts_ipv4)" = "$hc_ip" ] || exit 1
+  printf '%s\n' "$hc_ip"
+)
+
 fcm_hosts_candidate() (
   hc_uid=$1; hc_box=$2; shift 2
+  hc_seen_ips=" "
+  hc_count=0
+  # A cached peer is merely a candidate: failed TLS never authorizes a mount.
+  hc_cached=$(fcm_hosts_cached_peer "$hc_uid" 2>/dev/null || true)
+  if [ -n "$hc_cached" ]; then
+    hc_seen_ips="$hc_seen_ips$hc_cached "
+    hc_count=1
+    if fcm_hosts_tls_ready "$hc_cached" "$hc_uid"; then
+      log_msg "FCM guard: recent GMS peer passed fresh direct TLS verification"
+      printf '%s\n' "$hc_cached"
+      exit 0
+    fi
+  fi
   hc_paths=ordinary
   [ "$hc_box" = 0 ] || hc_paths='direct-box ordinary'
   for hc_path in $hc_paths; do
     for hc_server in "$@"; do
       case "$hc_server" in ''|*[!0-9.]*) continue;; esac
       hc_raw=$(fcm_hosts_query "$hc_path" "$hc_server" || true)
-      hc_answers=$(printf '%s\n' "$hc_raw" | fcm_hosts_dns_answers | head -n 2)
+      hc_answers=$(printf '%s\n' "$hc_raw" | fcm_hosts_dns_answers | head -n 4)
       if [ -z "$hc_answers" ]; then
         log_msg "FCM guard: DNS fallback preparation path=$hc_path no usable answer"
         continue
       fi
       for hc_addr in $hc_answers; do
+        case "$hc_seen_ips" in *" $hc_addr "*) continue;; esac
+        [ "$hc_count" -lt 5 ] || exit 1
+        hc_seen_ips="$hc_seen_ips$hc_addr "
+        hc_count=$((hc_count+1))
         if fcm_hosts_tls_ready "$hc_addr" "$hc_uid"; then
           log_msg "FCM guard: DNS fallback preparation path=$hc_path TLS verified"
           printf '%s\n' "$hc_addr"
@@ -218,9 +264,7 @@ fcm_hosts_fallback() (
   htag="fcmu_dns_hosts_$$"
   hheld=0
   if fcm_hosts_wake_acquire "$htag"; then hheld=1; fi
-  # If any guard, TLS, mount or reconnect check fails, remove only our
-  # own trial route. Never leave a speculative GMS proxy redirect behind.
-  trap '[ "$hheld" = 0 ] || fcm_hosts_wake_release "$htag"; command -v fcmu_proxy_abort >/dev/null 2>&1 && fcmu_proxy_abort' EXIT
+  trap '[ "$hheld" = 0 ] || fcm_hosts_wake_release "$htag"' EXIT
   trap 'exit 1' HUP INT TERM
   hnet=$(dns_active_default_netid) || hfail default-netid
   run_timeout dumpsys connectivity 2>/dev/null | fcm_hosts_network_safe "$hnet" || hfail network-or-vpn
@@ -255,7 +299,6 @@ fcm_hosts_fallback() (
   fcm_hosts_recover_abandoned || { log_msg 'FCM guard: temporary resolver cleanup deferred; no recovery claimed'; exit 1; }
   [ ! -e "$(fcm_hosts_overlay_path)" ] || hfail overlay-remains
   if fcm_hosts_connection_verified "$huid"; then
-    command -v fcmu_proxy_commit >/dev/null 2>&1 && fcmu_proxy_commit
     log_msg "FCM guard: temporary resolver removed; native MCS reconnect verified netid=$hnet"
     rm -f "$DOWN_FILE" "$ATTEMPT_FILE" "$PATHLOG_FILE" "$DNSLOG_FILE" "$DNSFAIL_FILE" "$DNSOK_FILE" "$SOFT_RECONNECT_FILE"
     exit 0

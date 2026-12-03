@@ -50,7 +50,7 @@ fi
 """)
     write(b/"dumpsys", """#!/bin/sh
 if [ "$1" = dnsresolver ]; then
-  printf '%s\n' 'NetId: 594' '  DNS servers: 61.139.2.69' 'NetId: 598'
+  printf '%s\n' 'NetId: 594' '  DNS servers: 61.139.2.69' 'NetId: 598' 'NetId: 599'
 elif [ "$1" = connectivity ]; then
   printf 'Active default network: %s\n' "$MOCK_DEFAULT"
 fi
@@ -84,13 +84,16 @@ fi
     assert (t/"flush.scope").read_text().startswith("1794432797:594")
     print("PASS only verified current default NetId: Android17 Binder flushNetworkCache(11)")
     run(MOCK_NOW=1794440800,MOCK_DEFAULT=598)
-    assert len((t/"calls.log").read_text().splitlines())==1
-    print("PASS same outage never repeats even when cellular default NetId changes")
-    (t/"outage.epoch").write_text("1794440801\n")
-    run(MOCK_NOW=1794440805,MOCK_DEFAULT=598)
+    assert (t/"calls.log").read_text().splitlines()==["594", "598"]
+    run(MOCK_NOW=1794441600,MOCK_DEFAULT=594)
+    run(MOCK_NOW=1794441601,MOCK_DEFAULT=599)
     assert len((t/"calls.log").read_text().splitlines())==2
+    print("PASS changed NetId gets one bounded refresh; prior NetId cannot rearm")
+    (t/"outage.epoch").write_text("1794440801\n")
+    run(MOCK_NOW=1794441605,MOCK_DEFAULT=598)
+    assert len((t/"calls.log").read_text().splitlines())==3
     print("PASS new outage can refresh caches")
-    for name in ("flush.scope","flush.outage","flush.epoch","calls.log","events.log"):
+    for name in ("flush.scope","flush.outage","flush.epoch","calls.log","events.log","fcm_dns_flush_netids.state"):
         (t/name).unlink()
     run(MOCK_SDK=36)
     assert not (t/"calls.log").exists()

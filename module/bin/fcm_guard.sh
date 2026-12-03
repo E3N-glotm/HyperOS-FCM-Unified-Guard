@@ -345,12 +345,10 @@ soft_reconnect_if_stalled() {
 gms_uid_for_probe() {
   # Root's TCP checks may pass through Box/TProxy even when GMS's UID-bound
   # direct 5228 bypass cannot reach the same IP. Resolve the real package UID.
-  probe_uid=$(cat "$BYPASS_UID_FILE" 2>/dev/null)
-  case "$probe_uid" in ''|*[!0-9]*)
-    probe_uid=$(pm list packages -U com.google.android.gms 2>/dev/null \
-      | awk '$1 == "package:com.google.android.gms" { sub(/^uid:/, "", $2); print $2; exit }')
-    ;;
-  esac
+  # The package manager is authoritative even without Box, or after a UID
+  # change. The old Box-bypass state file must not select a stale identity.
+  probe_uid=$(pm list packages -U com.google.android.gms 2>/dev/null \
+    | awk '$1 == "package:com.google.android.gms" { sub(/^uid:/, "", $2); print $2; exit }')
   case "$probe_uid" in ''|*[!0-9]*) return 1;; esac
   printf '%s\n' "$probe_uid"
 }
@@ -507,10 +505,9 @@ flush_android_dns() {
   outage_stamp=$(cat "$DOWN_FILE" 2>/dev/null)
   case "$outage_stamp" in ''|*[!0-9]*) return 0;; esac
 
-  # A successful flush has precisely one opportunity per confirmed outage.
-  # Previously merely changing mobile NetIds gave the same failing DNS
-  # transport another flush every ~30 minutes for hours, wasting work.
-  [ "$(cat "$DNSFLUSH_OUTAGE_FILE" 2>/dev/null)" != "$outage_stamp" ] || return 0
+  # One initial flush per independently verified NetId, at most two
+  # distinct NetIds per outage. A replaced network must not inherit stale
+  # resolver evidence, but rapid network churn must not rearm indefinitely.
   last_flush=$(cat "$DNSFLUSH_FILE" 2>/dev/null)
   case "$last_flush" in ''|*[!0-9]*) last_flush=0;; esac
   [ $((flush_now-last_flush)) -ge 300 ] 2>/dev/null || return 0
@@ -520,6 +517,28 @@ flush_android_dns() {
     return 0
   }
 
+  flush_budget="$RUNDIR/fcm_dns_flush_netids.state"
+  flush_seen=
+  if [ "$(cat "$DNSFLUSH_OUTAGE_FILE" 2>/dev/null)" = "$outage_stamp" ]; then
+    old_scope=$(cat "$DNSFLUSH_SCOPE_FILE" 2>/dev/null)
+    case "$old_scope" in "$outage_stamp:"*) old_id=${old_scope#*:};; *) return 0;; esac
+    case "$old_id" in ''|*[!0-9]*) return 0;; esac
+    flush_seen=$old_id
+    if [ -r "$flush_budget" ]; then
+      read -r budget_stamp budget_ids < "$flush_budget" || return 0
+      if [ "$budget_stamp" = "$outage_stamp" ]; then
+        case "$budget_ids" in ''|*[!0-9\ ]*) return 0;; esac
+        flush_seen=$budget_ids
+      fi
+    fi
+    # Missing old scope in a same-outage budget is an inconsistent state.
+    case " $flush_seen " in *" $old_id "*) ;; *) return 0;; esac
+    case " $flush_seen " in *" $active_id "*) return 0;; esac
+    set -- $flush_seen
+    [ "$#" -lt 2 ] || return 0
+  fi
+  # Record the new scope only after its own successful cache flush.
+  [ "$(dns_active_default_netid)" = "$active_id" ] || return 0
   printf '%s\n' "$flush_now" > "$DNSFLUSH_FILE"
   flushed=0
   binder_flushed=0
@@ -551,10 +570,12 @@ flush_android_dns() {
   fi
 
   if [ "$flushed" -eq 1 ]; then
-    # Mark successful rather than attempted operations. Leave other networks'
-    # system resolver caches untouched. An entirely new outage can try once.
+    # Mark success and discard only evidence scoped to the old NetId.
+    # The one-per-outage radio recreation budget is deliberately retained.
+    printf '%s %s\n' "$outage_stamp" "${flush_seen:+$flush_seen }$active_id" > "$flush_budget" || return 0
     printf '%s\n' "$outage_stamp" > "$DNSFLUSH_OUTAGE_FILE"
     printf '%s:%s\n' "$outage_stamp" "$active_id" > "$DNSFLUSH_SCOPE_FILE"
+    rm -f "${DNSLATE_FILE:-$RUNDIR/fcm_dns_late_attempt.epoch}" "${DNSLATE_FAILED_FILE:-$RUNDIR/fcm_dns_late_confirmed_failed.state}" "$RUNDIR/fcm_dns_late_probe.state" "$RUNDIR/fcm_dns_late_reproof.epoch" 2>/dev/null || true
     log_msg "FCM guard: one bounded DNS cache flush for active_default_netid=$active_id binder=$binder_flushed outage=$outage_stamp; underlying DNS transport remains unproven"
   else
     log_msg "FCM guard: active default DNS cache flush unsupported/failed netid=$active_id; no success claimed"
@@ -562,7 +583,7 @@ flush_android_dns() {
 }
 
 # Local alpha23 follow-up: only after the first flush did not restore
-# cellular DNS. One independent, evidence-gated retry per outage; never
+# cellular DNS. One independent, evidence-gated retry per eligible NetId; never
 # restart DNS/netd, change routes, add firewall rules or query on healthy FCM.
 dns_late_native_recovery() {
   late_now=$1
@@ -619,13 +640,19 @@ EOF
 $late_diag
 EOF
   late_snapshot="$RUNDIR/dns-late-native.latest.txt"
-  { date; printf 'outage=%s netid=%s\n' "$late_stamp" "$late_id"; cat <<EOF
+  # Preserve only bounded resolver configuration and statistics, not the
+  # entire multi-megabyte vendor diagnostics/history.
+  { date; printf 'outage=%s netid=%s\n' "$late_stamp" "$late_id"; awk '
+    /^NetId:/ || /^  DNS servers:/ || /^    [0-9A-Fa-f:.]+ \(/ ||
+    /TransportType:|Private DNS mode:|Interface names:/ { if (++n<=40) print }
+  ' <<EOF
 $late_diag
 EOF
   } > "$late_snapshot"
   late_servers=$(awk '
     /^  DNS servers:/ { collecting=1; next }
     collecting && /^    [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ / { print $1; next }
+    collecting && /^    / { next }
     collecting { exit }
   ' <<EOF | head -n 2
 $late_diag
@@ -756,7 +783,8 @@ EOF
   rb_poll_data() {
     rb_expected=$1
     rb_poll=0
-    while [ "$rb_poll" -lt 5 ]; do
+    rb_poll_deadline=$(($(date +%s)+30))
+    while [ "$rb_poll" -lt 15 ] && [ "$(date +%s)" -lt "$rb_poll_deadline" ]; do
       [ "$(rb_data_snapshot)" = "$rb_expected" ] && return 0
       rb_poll=$((rb_poll+1))
       sleep 1
@@ -844,7 +872,10 @@ EOF
   [ "$(rb_data_snapshot)" = "$rb_before" ] || { rb_skip data-state-changed; return 1; }
   [ "$(rb_active_sub)" = "$rb_sub_before" ] || { rb_skip subscription-changed; return 1; }
   [ "$(dns_active_default_netid)" = "$rb_id" ] || { rb_skip network-changed; return 1; }
-  rb_off=$(printf '%s\n' "$rb_before" | sed 's/=1$/=0/')
+  # Some dual-SIM implementations toggle only the active subscription.
+  # Do not demand that unrelated slots become disabled. Verify the old
+  # default network disappears, and restore the exact original preferences.
+  rb_before_keys=$(printf '%s\n' "$rb_before" | cut -d= -f1)
   # Consume the attempt only after the scoped lock is held.
   (
     # Capture Binder output through a pipe (Android 17 may reject regular
@@ -873,15 +904,21 @@ EOF
     trap 'exit 1' HUP INT TERM
     printf '%s %s\n' "$rebind_stamp" "$rebind_now" > "$rb_attempt" || exit 1
     log_msg "FCM guard: opt-in cellular network recreation following confirmed DNS transport failure netid=$rb_id backend=$rb_backend"
+    rb_fail_stage() {
+      log_msg "FCM guard: cellular recreation failed stage=$1 netid=$rb_id backend=$rb_backend"
+      exit 1
+    }
     rb_mutating=1
-    rb_svc disable || exit 1
-    rb_poll_data "$rb_off" || exit 1
+    rb_svc disable || rb_fail_stage disable-command
+
     # Wait for teardown, not merely for a settings write. Always restore
     # on failure; neither successful Binder status nor state alone proves
     # the cellular network has actually been recreated.
     rb_teardown=0
-    while [ "$rb_teardown" -lt 5 ]; do
-      rb_current=$(run_timeout dumpsys connectivity 2>/dev/null) || exit 1
+    rb_teardown_verified=0
+    rb_teardown_deadline=$(($(date +%s)+30))
+    while [ "$rb_teardown" -lt 15 ] && [ "$(date +%s)" -lt "$rb_teardown_deadline" ]; do
+      rb_current=$(run_timeout dumpsys connectivity 2>/dev/null) || rb_fail_stage connectivity-read
       rb_teardown_state=$(awk -v id="$rb_id" '
         $1=="Active" && $2=="default" && $3=="network:" { defaults++; def=$4 }
         index($0,"NetworkAgentInfo{network{" id "}") { present=1 }
@@ -893,15 +930,26 @@ EOF
       ' <<EOF
 $rb_current
 EOF
-      ) || exit 1
-      case "$rb_teardown_state" in absent) break;; present) :;; *) exit 1;; esac
+      ) || rb_fail_stage connectivity-parse
+      rb_seen=$(rb_data_snapshot)
+      [ -n "$rb_seen" ] && [ "$(printf '%s\n' "$rb_seen" | cut -d= -f1)" = "$rb_before_keys" ] ||
+        rb_fail_stage data-preference-shape
+      # Network removal alone can be a spontaneous handover. Also require
+      # an observed user-data preference transition before claiming teardown.
+      case "$rb_teardown_state" in
+        absent)
+          if [ "$rb_seen" != "$rb_before" ]; then rb_teardown_verified=1; break; fi
+          ;;
+        present) :;;
+        *) rb_fail_stage teardown-unverified;;
+      esac
       rb_teardown=$((rb_teardown+1))
       sleep 1
     done
-    [ "$rb_teardown" -lt 5 ] || exit 1
-    rb_svc enable || exit 1
-    rb_poll_data "$rb_before" || exit 1
-    [ "$(rb_active_sub)" = "$rb_sub_before" ] || exit 1
+    [ "$rb_teardown_verified" = 1 ] || rb_fail_stage teardown-or-preference-timeout
+    rb_svc enable || rb_fail_stage enable-command
+    rb_poll_data "$rb_before" || rb_fail_stage restore-preferences
+    [ "$(rb_active_sub)" = "$rb_sub_before" ] || rb_fail_stage subscription-changed
     trap - EXIT HUP INT TERM
     rb_wake_release
   ) || { log_msg 'FCM guard: cellular recreation command failed; no recovery claimed'; return 1; }
@@ -970,12 +1018,10 @@ if [ -r "$MODDIR/bin/fcm_dns_hosts_fallback.sh" ]; then
   fcm_hosts_recover_abandoned || { log_msg 'FCM guard: temporary resolver cleanup pending'; exit 0; }
 fi
 
-# Once the netd hosts recovery functions are in scope, reconcile only
-# the strictly owned and network/boot-bound MCS proxy escape rule. The path
-# remains untouched unless a prior cellular outage authenticated one.
+# Direct-only: remove any legacy alpha35 escape rule, never create one.
 if [ -r "$MODDIR/bin/fcm_mcs_proxy_escape.sh" ]; then
   . "$MODDIR/bin/fcm_mcs_proxy_escape.sh"
-  fcmu_proxy_reconcile
+  fcmu_legacy_proxy_cleanup || true
 fi
 
 # Keep the port-only Box exception self-healing across Box rule rebuilds and
@@ -1138,10 +1184,10 @@ if [ "$outage" -ge 60 ] 2>/dev/null; then
       rate_limited_dns_log "$now" "Android resolver cannot resolve mtalk.google.com; no GMS restart"
     fi
     soft_reconnect_if_stalled "$now" "$outage" dns-failed || true
-    # All scoped DNS and Box recovery paths have already had first refusal.
-    # Do not permanently block every other recovery mode: after 30 minutes,
-    # a strictly bounded GMS-only fallback may run on a VALIDATED network.
-    [ "$outage" -ge 1800 ] 2>/dev/null || exit 0
+    # Do not fall through to the ordinary reconnect/restart branch while
+    # the current resolver is still failing. VALIDATED is not MCS proof.
+    # Resume ordinary recovery as soon as native DNS resolves again.
+    exit 0
   fi
 
   # Require two observations at least 90 seconds apart before permitting the

@@ -19,7 +19,9 @@ settings() {
     value=$(cat "$RUNDIR/mobile" 2>/dev/null || echo "${MOBILE:-1}")
     if [ "${SLOTS:-0}" = 1 ]; then
       echo "mobile_data=${MOBILE:-0}"
-      if [ -f "$RUNDIR/mobile" ]; then echo "mobile_data0=$value"; echo "mobile_data1=$value"
+      if [ -f "$RUNDIR/mobile" ]; then
+        if [ "${ACTIVE_SLOT_ONLY:-0}" = 1 ]; then echo "mobile_data0=1"; echo "mobile_data1=$value"
+        else echo "mobile_data0=$value"; echo "mobile_data1=$value"; fi
       else echo "mobile_data0=${SLOT0:-1}"; echo "mobile_data1=${SLOT1:-1}"; fi
     else echo "mobile_data=$value"; fi
     [ "${BAD:-0}" = 0 ] || echo 'mobile_data0=unknown'
@@ -88,6 +90,7 @@ cases = [
     ('ambiguous_duplicated_network', 'FCM_CELLULAR_REBIND=1', 'DUPLICATE_NET=1', False),
     ('truncated_snapshot', 'FCM_CELLULAR_REBIND=1', 'BAD_DUMP=1', False),
     ('dual_sim_stale_global', 'FCM_CELLULAR_REBIND=1', 'SLOTS=1; MOBILE=0; PHONE=1', True),
+    ('dual_sim_active_slot_only', 'FCM_CELLULAR_REBIND=1', 'SLOTS=1; MOBILE=0; PHONE=1; ACTIVE_SLOT_ONLY=1', True),
     ('dual_sim_asymmetric', 'FCM_CELLULAR_REBIND=1', 'SLOTS=1; MOBILE=0; SLOT1=0', False),
     ('dual_sim_both_off', 'FCM_CELLULAR_REBIND=1', 'SLOTS=1; SLOT0=0; SLOT1=0', False),
     ('malformed_slot_data', 'FCM_CELLULAR_REBIND=1', 'SLOTS=1; BAD=1', False),

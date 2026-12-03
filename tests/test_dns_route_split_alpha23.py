@@ -18,7 +18,9 @@ assert "DNSFLUSH_OUTAGE_FILE=$RUNDIR/fcm_dns_flush_outage.epoch" in guard
 assert "dns_active_default_netid()" in guard
 assert "dumpsys connectivity" in guard
 assert 'dns_netids | grep -Fxq "$default_id"' in guard
-assert '[ "$(cat "$DNSFLUSH_OUTAGE_FILE" 2>/dev/null)" != "$outage_stamp" ]' in guard
+assert 'fcm_dns_flush_netids.state' in guard
+assert '[ "$#" -lt 2 ] || return 0' in guard
+assert 'case " $flush_seen " in *" $active_id "*) return 0;; esac' in guard
 assert 'for netid in $live_netids' not in guard
 assert "su -g 3005 0 -c" in helper
 assert "su -g 0 0 -c" in helper
@@ -34,7 +36,7 @@ assert "21600" in helper
 assert '/system/bin/sh "$SERVICE" restart' in helper
 for forbidden in ("svc data disable","svc wifi disable","force-stop com.google.android.gms"):
     assert forbidden not in helper
-print("PASS source: active default netId, once per outage, Box-only gates")
+print("PASS source: active default NetId, two distinct scopes per outage, Box-only gates")
 
 begin=helper.index("  # alpha23: the previous 'root resolves, GMS does not' gate was wrong.")
 end=helper.index("  # A single evidence-gated restart remains possible",begin)

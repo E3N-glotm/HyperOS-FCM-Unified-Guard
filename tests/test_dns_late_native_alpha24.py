@@ -88,7 +88,7 @@ test -s "$RUNDIR/dns-late-native.latest.txt"
 echo PASS_recovery_and_single_shot
 reset; large_diag=yes; dns_late_native_recovery 1360 360
 test "$(cat "$RUNDIR/flushed")" = 409
-test "$(wc -c < "$RUNDIR/dns-late-native.latest.txt")" -gt 131072
+test "$(wc -c < "$RUNDIR/dns-late-native.latest.txt")" -lt 8192
 large_diag=no; echo PASS_large_resolver_dump
 reset; state=connected; no_flush 1360 360; echo PASS_connected_no_flush
 reset; transport=WIFI; no_flush 1360 360; echo PASS_wifi_no_flush
