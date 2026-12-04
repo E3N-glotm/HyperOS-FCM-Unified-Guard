@@ -1,0 +1,73 @@
+name: Build alpha38 FCM IPv4 resolver native preview (not Latest)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/alpha38-native-preview.yml']
+permissions:
+  contents: read
+jobs:
+  native-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native DNS parser with sanitizers and guard scope regressions
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer native/fcm_ipv4_dns.cpp tests/test_fcm_ipv4_dns_native.cpp -o /tmp/fcmu-ipv4-dns-test
+          /tmp/fcmu-ipv4-dns-test
+          sh -n module/bin/fcm_guard.sh
+          sh tests/test_fcm_ipv4_scope_alpha38.sh
+          sh tests/test_fcm_dns_recovery_alpha11.sh
+          sh tests/test_fcm_direct_recovery_alpha36.sh
+          sh tests/test_fcm_guard_policy.sh
+          sh tests/test_fcm_tls_stage_alpha37.sh
+          sh tests/test_scope_boundaries.sh
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify existing PowerKeeper Java policy
+        run: python3 powerkeeper-runtime/test_runtime.py
+      - name: Prepare matching previous native toolchain
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          python3 -m pip install --user cmake==3.31.6 ninja
+          bash tools/fetch_alpha38_deps.sh
+      - name: Download immutable alpha37 and retain its DEX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BASE=HyperOS-FCM-Unified-Guard-v0.4.0-alpha.37-integrated.zip
+          gh release download v0.4.0-alpha.37 --pattern "$BASE" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' 08045460c95ae372de0425d5fbc51ce3df508c707d897a76cdc01af8e08c30bd "$RUNNER_TEMP/$BASE" | sha256sum -c -
+          mkdir -p powerkeeper-runtime/build
+          unzip -p "$RUNNER_TEMP/$BASE" powerkeeper-runtime.dex > powerkeeper-runtime/build/powerkeeper-runtime.dex
+          test -s powerkeeper-runtime/build/powerkeeper-runtime.dex
+      - name: Verify retained ART initialization safety
+        run: |
+          set -euo pipefail
+          python3 powerkeeper-runtime/backport_lsplant_init_safety.py --verify
+          clang++ -std=c++23 -O2 -pthread -UNDEBUG -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -Ipowerkeeper-runtime/third_party/lsplant/lsplant/src/main/jni/include -Ipowerkeeper-runtime/third_party/lsplant/lsplant/src/main/jni/include/utils powerkeeper-runtime/test-host-init-barrier.cpp -o /tmp/fcmu-art-init-test
+          for i in $(seq 1 40); do timeout 5 /tmp/fcmu-art-init-test; done
+      - name: Compile combined Zygisk library (DNS opt-in, diagnostics OFF)
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          FCMU_PK_EXPERIMENT_DIAGNOSTICS=OFF bash powerkeeper-runtime/build-native.sh
+      - name: Package a single default-off alpha38 preview
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.37-integrated.zip"
+          OUT=dist/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.38-preview-integrated.zip
+          python3 tools/package_alpha38_preview.py "$BASE" powerkeeper-runtime/build/native/libfcmu_pk.so "$OUT"
+          (cd dist && sha256sum -c *.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FCMU-alpha38-native-preview-default-off
+          path: dist/*
+          if-no-files-found: error

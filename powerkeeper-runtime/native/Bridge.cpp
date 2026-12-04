@@ -1,4 +1,5 @@
 #include "ArtSymbols.hpp"
+#include "FcmIpv4Resolver.hpp"
 #include <zygisk.hpp>
 #include <lsplant.hpp>
 #include <dobby.h>
@@ -279,6 +280,59 @@ public:
             stage_trace(trace_fd_,"module_dir unavailable");
             if(trace_fd_>=0){close(trace_fd_);trace_fd_=-1;}
 #endif
+            api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+            return;
+        }
+        // Experimental, explicitly enabled GMS-only path. Never activate
+        // PowerKeeper/LSPlant initialization inside GMS or unrelated apps.
+        const bool gms_process=(process=="com.google.android.gms" ||
+                                process=="com.google.android.gms.persistent" ||
+                                process=="com.google.android.gms:persistent");
+        if(gms_process && args->uid>=10000 && args->uid<20000){
+            // The process name alone is not package identity. Require the
+            // owner-user GMS data directory supplied by Zygote as well.
+            bool gms_data=false;
+            if(args->app_data_dir){
+                const char* data=env_->GetStringUTFChars(args->app_data_dir,nullptr);
+                if(data){
+                    gms_data=std::strcmp(data,"/data/user/0/com.google.android.gms")==0 ||
+                             std::strcmp(data,"/data/data/com.google.android.gms")==0 ||
+                             std::strcmp(data,"/data/user_de/0/com.google.android.gms")==0;
+                    env_->ReleaseStringUTFChars(args->app_data_dir,data);
+                }
+                if(env_->ExceptionCheck()) env_->ExceptionClear();
+            }
+            if(!gms_data){
+                close(dir);
+                api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+                return;
+            }
+            int enabled=openat(dir,"fcm_ipv4_resolver.enable",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+            if(enabled>=0){
+                struct stat st{};
+                const bool regular=fstat(enabled,&st)==0 && S_ISREG(st.st_mode) &&
+                                   st.st_uid==0 && !(st.st_mode&0022) && st.st_size==0;
+                close(enabled);
+                if(regular){
+                    // Official Zygisk API, exact existing JNI method/signature.
+                    // The API writes the original function into fnPtr; absent
+                    // native method is a compatibility failure, not a crash.
+                    JNINativeMethod target={
+                        const_cast<char*>("android_getaddrinfo"),
+                        const_cast<char*>("(Ljava/lang/String;Landroid/system/StructAddrinfo;I)[Ljava/net/InetAddress;"),
+                        reinterpret_cast<void*>(fcmu::gms::resolve)
+                    };
+                    api_->hookJniNativeMethods(env_,"libcore/io/Linux",&target,1);
+                    if(target.fnPtr && target.fnPtr!=reinterpret_cast<void*>(fcmu::gms::resolve)){
+                        fcmu::gms::original_getaddrinfo=reinterpret_cast<fcmu::gms::Original>(target.fnPtr);
+                        __android_log_write(ANDROID_LOG_INFO,"FCMU-DNS","GMS scoped resolver hook installed (experimental)");
+                        close(dir);
+                        return; // Keep the native hook library mapped.
+                    }
+                    __android_log_write(ANDROID_LOG_WARN,"FCMU-DNS","GMS resolver JNI entry unsupported; native resolver retained");
+                }
+            }
+            close(dir);
             api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }

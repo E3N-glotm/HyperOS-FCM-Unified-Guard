@@ -41,19 +41,19 @@ target_include_directories(xz_static PUBLIC
     "${XZ}/userspace"
 )
 option(FCMU_PK_EXPERIMENT_DIAGNOSTICS "Enable scoped pre/post Zygisk trace in experimental binary only" OFF)
-add_library(fcmu_pk SHARED Bridge.cpp ArtSymbols.cpp)
+add_library(fcmu_pk SHARED Bridge.cpp ArtSymbols.cpp FcmIpv4Resolver.cpp ../../native/fcm_ipv4_dns.cpp)
 target_compile_definitions(fcmu_pk PRIVATE XZ_USE_CRC64)
 if(FCMU_PK_EXPERIMENT_DIAGNOSTICS)
     target_compile_definitions(fcmu_pk PRIVATE FCMU_PK_EXPERIMENT_DIAGNOSTICS)
 endif()
 target_include_directories(fcmu_pk PRIVATE "${VENDOR}/zygisk" "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_options(fcmu_pk PRIVATE -Wall -Wextra -Wno-c99-extensions)
-target_link_libraries(fcmu_pk PRIVATE dobby lsplant_static dex_builder_static xz_static log dl)
+target_link_libraries(fcmu_pk PRIVATE dobby lsplant_static dex_builder_static xz_static log dl android)
 # This separate library is only for a disposable Android app_process test,
 # never for Zygisk packaging or startup on the user's primary device.
-add_library(fcmu_pk_selftest SHARED Bridge.cpp ArtSymbols.cpp)
+add_library(fcmu_pk_selftest SHARED Bridge.cpp ArtSymbols.cpp FcmIpv4Resolver.cpp ../../native/fcm_ipv4_dns.cpp)
 target_compile_definitions(fcmu_pk_selftest PRIVATE XZ_USE_CRC64 FCMU_ART_ISOLATED_TEST)
 target_include_directories(fcmu_pk_selftest PRIVATE "${VENDOR}/zygisk" "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_options(fcmu_pk_selftest PRIVATE -Wall -Wextra -Wno-c99-extensions)
-target_link_libraries(fcmu_pk_selftest PRIVATE dobby lsplant_static dex_builder_static xz_static log dl)
+target_link_libraries(fcmu_pk_selftest PRIVATE dobby lsplant_static dex_builder_static xz_static log dl android)
 

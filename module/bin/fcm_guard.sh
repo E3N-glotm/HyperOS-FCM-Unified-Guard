@@ -1125,6 +1125,14 @@ if [ "$outage" -ge 60 ] 2>/dev/null; then
     # Never restart GMS during a confirmed current resolver failure.
     rm -f "$DNSOK_FILE" 2>/dev/null || true
     remember_dns_failure "$now"
+    # Opt-in process-local resolver. Shell/libc probes run outside GMS and
+    # cannot verify the JNI hook's own DNS result. Do not mutate any shared
+    # resolver, hosts, radio/APN or Box configuration in this mode.
+    if [ -f "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -L "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -s "$MODDIR/fcm_ipv4_resolver.enable" ]; then
+      rate_limited_dns_log "$now" "GMS scoped IPv4 resolver mode: native shell lookup unresolved; shared DNS left unchanged"
+      soft_reconnect_if_stalled "$now" "$outage" dns-failed || true
+      exit 0
+    fi
     flush_android_dns "$now"
     if dns_late_native_recovery "$now" "$outage"; then
       soft_reconnect_if_stalled "$now" "$outage" || true
