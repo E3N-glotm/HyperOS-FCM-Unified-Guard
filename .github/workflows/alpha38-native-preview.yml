@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/alpha38-native-preview.yml']
+    paths: ['.github/workflows/alpha38-native-preview.yml', 'tools/package_alpha38_preview.py', 'tools/fetch_alpha38_deps.sh', 'native/fcm_ipv4_dns.*', 'powerkeeper-runtime/native/FcmIpv4Resolver.*']
 permissions:
   contents: read
 jobs:

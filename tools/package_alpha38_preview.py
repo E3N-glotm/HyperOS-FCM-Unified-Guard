@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Single-module default-off native resolver preview; never promote Latest."""
 from pathlib import Path
-import sys, hashlib, zipfile, struct
+import sys, hashlib, zipfile, struct, copy
 BASE_HASH="08045460c95ae372de0425d5fbc51ce3df508c707d897a76cdc01af8e08c30bd"
 root=Path(__file__).resolve().parents[1]
 base,so,out=map(Path,sys.argv[1:])
@@ -27,7 +27,7 @@ with zipfile.ZipFile(base) as src:
     replacements={"module.prop":prop,"bin/fcm_guard.sh":guard,"zygisk/arm64-v8a.so":native}
     with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as dst:
         for item in src.infolist():
-            dst.writestr(item,replacements.get(item.filename,src.read(item.filename)))
+            dst.writestr(copy.copy(item),replacements.get(item.filename,src.read(item.filename)))
         entry=zipfile.ZipInfo("ALPHA38_IPV4_RESOLVER_PREVIEW.txt",(2026,12,4,0,0,0))
         entry.create_system=3
         entry.external_attr=0o100644<<16
