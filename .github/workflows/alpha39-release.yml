@@ -1,0 +1,35 @@
+name: Validate alpha39 default-enabled scoped IPv4 resolver
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/alpha39-release.yml', 'tools/package_alpha39.py', 'docs/ALPHA39_RELEASE.md']
+permissions:
+  contents: read
+jobs:
+  validate-alpha39:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate resolver and guard scope
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer native/fcm_ipv4_dns.cpp tests/test_fcm_ipv4_dns_native.cpp -o /tmp/fcmu-dns-test
+          /tmp/fcmu-dns-test
+          for f in module/*.sh module/bin/*.sh; do sh -n "$f"; done
+          for f in tests/test_fcm_ipv4_scope_alpha38.sh tests/test_fcm_direct_recovery_alpha36.sh tests/test_fcm_dns_recovery_alpha11.sh tests/test_fcm_guard_policy.sh tests/test_scope_boundaries.sh tests/test_fcm_tls_stage_alpha37.sh; do sh "$f"; done
+      - name: Build from exact device-tested native preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BASE=HyperOS-FCM-Unified-Guard-v0.4.0-alpha.38-preview-integrated.zip
+          OUT=dist/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.39-integrated.zip
+          gh release download v0.4.0-alpha.38-preview --pattern "$BASE" --dir "$RUNNER_TEMP"
+          python3 tools/package_alpha39.py "$RUNNER_TEMP/$BASE" "$OUT"
+          (cd dist && sha256sum -c *.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FCMU-alpha39-default-enabled
+          path: dist/*
+          if-no-files-found: error
