@@ -4,14 +4,15 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 GUARD=$ROOT/module/bin/fcm_guard.sh
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT HUP INT TERM
-sed -n '/^    # Opt-in process-local resolver\./,/^    flush_android_dns "\$now"/p' "$GUARD" > "$T/fragment"
+sed -n '/^# Enabled mode never mutates the shared resolver\./,/^# alpha11: UNKNOWN_HOST/p' "$GUARD" | sed '$d' > "$T/fragment"
+printf '%s\n' '  flush_android_dns "$now"' 'fi' >> "$T/fragment"
 test -s "$T/fragment"
 cat > "$T/harness" <<'EOF'
 MODDIR=$1
 now=100
 outage=300
 rate_limited_dns_log(){ :; }
-soft_reconnect_if_stalled(){ echo soft; }
+soft_reconnect_if_stalled(){ echo soft; return 0; }
 flush_android_dns(){ echo shared; }
 EOF
 cat "$T/fragment" >> "$T/harness"

@@ -41,7 +41,8 @@ struct Network {
     uint64_t handle=0;
     std::vector<dns::IPv4> servers;
 };
-Network current(JNIEnv* e,jint net_id) {
+Network current(JNIEnv* e,jint net_id,const char** reason) {
+    *reason="network-api";
     Network out;
     // No policy bypass: explicitly bound non-default networks, VPNs and
     // active Private DNS are delegated to Android's original resolver.
@@ -59,14 +60,14 @@ Network current(JNIEnv* e,jint net_id) {
     auto cm=e->CallObjectMethod(app,get,key);
     if(failed(e)||!cm) return {};
     auto network=call(e,cm,"getActiveNetwork","()Landroid/net/Network;");
-    if(!network) return {};
+    if(!network){*reason="no-active-network";return {};}
     auto nc=e->GetObjectClass(network);
     auto hm=method(e,nc,"getNetworkHandle","()J");
     if(!hm) return {};
     auto handle=uint64_t(e->CallLongMethod(network,hm));
     if(failed(e)||!handle) return {};
     const uint32_t active_id=uint32_t(handle>>32);
-    if(!active_id || (net_id!=0&&uint32_t(net_id)!=active_id)) return {};
+    if(!active_id || (net_id!=0&&uint32_t(net_id)!=active_id)){*reason="explicit-network-mismatch";return {};}
     // The Java API is available from API 23; avoid a new mandatory
     // android_getprocnetwork symbol (NDK API 31) in the production PK .so.
     auto cm_cls=e->GetObjectClass(cm);
@@ -76,7 +77,7 @@ Network current(JNIEnv* e,jint net_id) {
     if(failed(e)) return {};
     if(bound){
         auto bh=uint64_t(e->CallLongMethod(bound,hm));
-        if(failed(e)||bh!=handle) return {};
+        if(failed(e)||bh!=handle){*reason="bound-network-mismatch";return {};}
     }
     auto cc=e->GetObjectClass(cm);
     auto caps_method=method(e,cc,"getNetworkCapabilities","(Landroid/net/Network;)Landroid/net/NetworkCapabilities;");
@@ -91,7 +92,7 @@ Network current(JNIEnv* e,jint net_id) {
     bool internet=e->CallBooleanMethod(caps,has_cap,12);
     if(failed(e)||!internet) return {};
     bool not_vpn=e->CallBooleanMethod(caps,has_cap,15);
-    if(failed(e)||!not_vpn) return {};
+    if(failed(e)||!not_vpn){*reason="vpn-or-policy";return {};}
     bool wifi=e->CallBooleanMethod(caps,has_transport,1);
     if(failed(e)) return {};
     bool cell=e->CallBooleanMethod(caps,has_transport,0);
@@ -103,11 +104,11 @@ Network current(JNIEnv* e,jint net_id) {
     // API 28+ only: no assumption about hidden/absent policy APIs.
     if(!private_dns) return {};
     bool active=e->CallBooleanMethod(lp,private_dns);
-    if(failed(e)||active) return {};
+    if(failed(e)||active){*reason="private-dns-active";return {};}
     auto private_name_method=method(e,lc,"getPrivateDnsServerName","()Ljava/lang/String;");
     if(!private_name_method) return {};
     auto private_name=e->CallObjectMethod(lp,private_name_method);
-    if(failed(e)||private_name) return {};
+    if(failed(e)||private_name){*reason="private-dns-configured";return {};}
     auto list=call(e,lp,"getDnsServers","()Ljava/util/List;");
     if(!list) return {};
     auto lclass=e->GetObjectClass(list);
@@ -129,12 +130,13 @@ Network current(JNIEnv* e,jint net_id) {
         if(bytes)e->DeleteLocalRef(bytes);
         e->DeleteLocalRef(a);
     }
-    if(out.servers.empty()) return {};
+    if(out.servers.empty()){*reason="no-ipv4-dns";return {};}
     // Confirm the default hasn't changed since collecting LinkProperties.
     auto again=call(e,cm,"getActiveNetwork","()Landroid/net/Network;");
     if(!again) return {};
     auto h2=uint64_t(e->CallLongMethod(again,hm));
-    if(failed(e)||h2!=handle) return {};
+    if(failed(e)||h2!=handle){*reason="network-changed";return {};}
+    *reason="network-ok";
     out.handle=handle;
     return out;
 }
@@ -164,34 +166,44 @@ jobjectArray resolve(JNIEnv* e,jobject self,jstring node,jobject hints,jint net_
     if(failed(e)||!chars) return original();
     std::string host(chars);
     e->ReleaseStringUTFChars(node,chars);
-    if(!dns::allowed_host(host)||!compatible_hints(e,hints)) return original();
-    const auto net=current(e,net_id);
-    if(!net.handle) return original();
-    const auto result=dns::query(host,net.servers,net.handle,android_setsocknetwork);
-    if(result.empty()) return original();
-    // Revalidate after the bounded lookup; never use a reply from an old
-    // default network following a cellular/Wi-Fi handover.
-    const auto after=current(e,net_id);
-    if(after.handle!=net.handle||after.servers!=net.servers) return original();
+    if(!dns::allowed_host(host)) return original();
+    // Every selected FCM lookup has an explicit terminal diagnostic.
+    // The existing root event worker persists only these allowlisted logs.
+    auto fallback=[&](const char* reason,uint64_t net){
+        __android_log_print(ANDROID_LOG_INFO,"FCMU-DNS","FCMU39 lookup fallback host=%s netid=%u reason=%s",
+                            host.c_str(),uint32_t(net>>32),reason);
+        return original();
+    };
+    if(!compatible_hints(e,hints)) return fallback("unsupported-hints",0);
+    const char* reason="unknown";
+    const auto net=current(e,net_id,&reason);
+    if(!net.handle) return fallback(reason,0);
+    const auto result=dns::query(host,net.servers,net.handle,android_setsocknetwork,&reason);
+    if(result.empty()) return fallback(reason,net.handle);
+    const char* transport=reason;
+    const auto after=current(e,net_id,&reason);
+    if(after.handle!=net.handle||after.servers!=net.servers) return fallback("network-changed",net.handle);
     auto cls=e->FindClass("java/net/InetAddress");
-    if(failed(e)||!cls) return original();
+    if(failed(e)||!cls) return fallback("inetaddress-construction",net.handle);
     auto create=e->GetStaticMethodID(cls,"getByAddress","(Ljava/lang/String;[B)Ljava/net/InetAddress;");
-    if(failed(e)||!create) return original();
+    if(failed(e)||!create) return fallback("inetaddress-construction",net.handle);
     auto array=e->NewObjectArray(jsize(result.size()),cls,nullptr);
-    if(failed(e)||!array) return original();
+    if(failed(e)||!array) return fallback("inetaddress-construction",net.handle);
     for(size_t i=0;i<result.size();++i){
         auto bytes=e->NewByteArray(4);
-        if(failed(e)||!bytes) return original();
+        if(failed(e)||!bytes) return fallback("inetaddress-construction",net.handle);
         e->SetByteArrayRegion(bytes,0,4,reinterpret_cast<const jbyte*>(result[i].data()));
-        if(failed(e)) return original();
+        if(failed(e)) return fallback("inetaddress-construction",net.handle);
         auto addr=e->CallStaticObjectMethod(cls,create,node,bytes);
-        if(failed(e)||!addr) return original();
+        if(failed(e)||!addr) return fallback("inetaddress-construction",net.handle);
         e->SetObjectArrayElement(array,jsize(i),addr);
-        if(failed(e)) return original();
+        if(failed(e)) return fallback("inetaddress-construction",net.handle);
         e->DeleteLocalRef(bytes); e->DeleteLocalRef(addr);
     }
-    __android_log_print(ANDROID_LOG_INFO,"FCMU-DNS","GMS scoped IPv4 A result host=%s netid=%u count=%zu",
-                        host.c_str(),uint32_t(net.handle>>32),result.size());
+    // Log only the actual returned FCM address (not arbitrary app traffic).
+    const auto ip=result.front();
+    __android_log_print(ANDROID_LOG_INFO,"FCMU-DNS","FCMU39 lookup ok host=%s netid=%u reason=%s ip=%u.%u.%u.%u count=%zu",
+                        host.c_str(),uint32_t(net.handle>>32),transport,ip[0],ip[1],ip[2],ip[3],result.size());
     return frame.finish(array);
 }
 }

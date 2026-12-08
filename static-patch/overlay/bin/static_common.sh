@@ -94,6 +94,43 @@ cache_mounted() {
   [ "$(hash_file "$SOURCE_SERVICES_PATH")" = "$PATCHED_SERVICES_SHA256" ] || return 1
   [ -z "$SOURCE_MIUI_PATH" ] || [ "$(hash_file "$SOURCE_MIUI_PATH")" = "$PATCHED_MIUI_SHA256" ]
 }
+# Persist a boot-specific acknowledgement before deleting pending.
+backend_write_record() (
+  umask 077
+  printf '%s\n' "$2" > "$1.$$" && mv -f "$1.$$" "$1"
+)
+backend_ack_completed() (
+  B=$MODDIR/backend
+  [ "$(getprop sys.boot_completed)" = 1 ] || exit 1
+  read -r bboot bgen extra < "$B/mounted" || exit 1
+  [ -z "$extra" ] && [ "$bboot" = "$(boot_id)" ] || exit 1
+  cache_load_slot "$bgen" && cache_payload_ok && cache_security_ok && cache_mounted || exit 1
+  [ "$(cat "$B/pending" 2>/dev/null)" = "$bgen" ] || exit 1
+  backend_write_record "$B/acknowledged" "$bboot $bgen" || exit 1
+  rm -f "$B/pending" "$B/pending.boot"
+  if [ "$(cat "$B/retry-used" 2>/dev/null)" = "$bgen" ]; then rm -f "$B/retry-used"; fi
+  if [ "$(cat "$B/quarantine" 2>/dev/null)" = "$bgen" ]; then rm -f "$B/quarantine"; fi
+  if [ "$(cat "$B/current" 2>/dev/null)" = "$bgen" ]; then
+    backend_note ACTIVE "framework cache loaded; delivery still needs real-message observation"
+  else
+    backend_note READY "updated backend ready; next normal reboot activates it"
+  fi
+)
+# One retry only, after an intact core-only boot with normal reboot evidence.
+backend_prepare_quarantine_retry() (
+  B=$MODDIR/backend
+  [ "$(getprop sys.boot_completed)" = 1 ] || exit 1
+  cache_load && cache_payload_ok && cache_security_ok && cache_source_ok || exit 1
+  [ "$(cat "$B/quarantine" 2>/dev/null)" = "$generation" ] || exit 1
+  [ "$(cat "$B/retry-used" 2>/dev/null)" != "$generation" ] || exit 1
+  case "$(getprop ro.boot.bootreason)" in
+    reboot,userrequested|shutdown,userrequested|reboot,adb|reboot|normal) ;;
+    *) exit 1;;
+  esac
+  backend_write_record "$B/retry-used" "$generation" || exit 1
+  rm -f "$B/quarantine" || exit 1
+  backend_note READY "verified cached framework eligible for one safe retry on next normal reboot"
+)
 module_status_write() {
   mstatus_lamp=$1 mstatus_summary=$2
   [ -r "$MODDIR/module.prop" ] || return 0

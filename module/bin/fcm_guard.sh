@@ -308,6 +308,11 @@ soft_reconnect_if_stalled() {
     soft_reason="$soft_reason-dns-unavailable"
   fi
 
+  if [ "${3:-}" = scoped-dns ] && [ "$soft_outage" -ge 900 ] 2>/dev/null; then
+    soft_gap=600
+    soft_reason="$soft_reason-scoped-dns"
+  fi
+
   soft_last=$(cat "$SOFT_RECONNECT_FILE" 2>/dev/null)
   case "$soft_last" in ''|*[!0-9]*) soft_last=0;; esac
   [ $((soft_now-soft_last)) -ge "$soft_gap" ] 2>/dev/null || return 1
@@ -382,6 +387,39 @@ fcm_path_ready() {
   done
   return 1
 }
+
+# A fresh process-local A result is a candidate, not path proof.
+# Bind the evidence to this boot, PID, start ticks and current NetId.
+fcm_scoped_path_ready() (
+  sc_now=$1; sc_stamp=$2; sc_pid=$3
+  sc_file="$RUNDIR/fcm-ipv4-peer.state"
+  [ -f "$sc_file" ] && [ ! -L "$sc_file" ] || exit 1
+  read -r sc_boot sc_seen sc_owner sc_ticks sc_net sc_host sc_ip sc_extra < "$sc_file" || exit 1
+  [ -z "$sc_extra" ] && [ "$sc_boot" = "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 1
+  case "$sc_seen:$sc_owner:$sc_ticks:$sc_net" in *[!0-9:]*|:*|*::*|*:) exit 1;; esac
+  [ "$sc_seen" -ge "$sc_stamp" ] && [ "$sc_seen" -le "$sc_now" ] &&
+    [ $((sc_now-sc_seen)) -le 600 ] || exit 1
+  [ "$sc_pid" = "$sc_owner" ] && [ "$(proc_start_ticks "$sc_pid")" = "$sc_ticks" ] || exit 1
+  sc_uid=$(gms_uid_for_probe) || exit 1
+  [ "$(awk '/^Uid:/{print $2;exit}' "/proc/$sc_pid/status" 2>/dev/null)" = "$sc_uid" ] || exit 1
+  case "$sc_host" in mtalk.google.com|alt[1-8]-mtalk.google.com) ;; *) exit 1;; esac
+  [ "$(printf '%s\n' "$sc_ip" | fcm_hosts_ipv4)" = "$sc_ip" ] || exit 1
+  fcm_default_net_validated && [ "$(dns_active_default_netid)" = "$sc_net" ] || exit 1
+  sc_last=$(cat "$RUNDIR/fcm-ipv4-tls-probe.epoch" 2>/dev/null || echo 0)
+  case "$sc_last" in ''|*[!0-9]*) exit 1;; esac
+  [ $((sc_now-sc_last)) -ge 600 ] || exit 1
+  printf '%s\n' "$sc_now" > "$RUNDIR/fcm-ipv4-tls-probe.epoch" || exit 1
+  for sc_port in 5228 5229 5230; do
+    if fcm_hosts_tls_ready "$sc_ip" "$sc_uid" "$sc_host" "$sc_port"; then
+      [ "$(dns_active_default_netid)" = "$sc_net" ] && fcm_default_net_validated || exit 1
+      [ "$(proc_start_ticks "$sc_pid")" = "$sc_ticks" ] && [ "$(fcm_state)" = disconnected ] || exit 1
+      log_msg "FCM guard: scoped A candidate authenticated DIRECT host=$sc_host ip=$sc_ip port=$sc_port netid=$sc_net"
+      printf 'scoped-gms-uid:%s %s %s\n' "$sc_host" "$sc_ip" "$sc_port"
+      exit 0
+    fi
+  done
+  exit 1
+)
 
 android_resolve_gms_domain() {
   host=$1
@@ -1114,6 +1152,26 @@ down_since=$(cat "$DOWN_FILE" 2>/dev/null)
 case "$down_since" in ''|*[!0-9]*) down_since=$now;; esac
 outage=$((now-down_since))
 
+# Enabled mode never mutates the shared resolver. External libc lookup is
+# not proof of failure inside GMS.
+if [ -f "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -L "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -s "$MODDIR/fcm_ipv4_resolver.enable" ]; then
+  [ "$outage" -ge 60 ] || exit 0
+  rate_limited_dns_log "$now" "GMS scoped IPv4 resolver mode: separate process-local recovery; shared DNS left unchanged"
+  if soft_reconnect_if_stalled "$now" "$outage" scoped-dns; then exit 0; fi
+  [ "$outage" -ge 300 ] || exit 0
+  scoped_last_soft=$(cat "$SOFT_RECONNECT_FILE" 2>/dev/null || echo 0)
+  case "$scoped_last_soft" in ''|*[!0-9]*) exit 0;; esac
+  [ "$scoped_last_soft" -gt 0 ] && [ $((now-scoped_last_soft)) -ge 120 ] || exit 0
+  # One restart per outage, one-hour global cooldown, authenticated path only.
+  scoped_attempts=$(cat "$ATTEMPT_FILE" 2>/dev/null || echo 0)
+  [ "$scoped_attempts" = 0 ] || exit 0
+  scoped_last=$(cat "$LAST_FILE" 2>/dev/null || echo 0)
+  case "$scoped_last" in ''|*[!0-9]*) exit 0;; esac
+  [ $((now-scoped_last)) -ge 3600 ] || exit 0
+  path=$(fcm_scoped_path_ready "$now" "$down_since" "$gpid") || exit 0
+  [ -n "$path" ] || exit 0
+  verified_mcs=1
+else
 # alpha11: UNKNOWN_HOST is evidence of a past lookup, not proof the
 # resolver is STILL broken. Verify the CURRENT Android libc resolver first.
 # The old early exit on every recent GMS event could indefinitely postpone
@@ -1125,14 +1183,6 @@ if [ "$outage" -ge 60 ] 2>/dev/null; then
     # Never restart GMS during a confirmed current resolver failure.
     rm -f "$DNSOK_FILE" 2>/dev/null || true
     remember_dns_failure "$now"
-    # Opt-in process-local resolver. Shell/libc probes run outside GMS and
-    # cannot verify the JNI hook's own DNS result. Do not mutate any shared
-    # resolver, hosts, radio/APN or Box configuration in this mode.
-    if [ -f "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -L "$MODDIR/fcm_ipv4_resolver.enable" ] && [ ! -s "$MODDIR/fcm_ipv4_resolver.enable" ]; then
-      rate_limited_dns_log "$now" "GMS scoped IPv4 resolver mode: native shell lookup unresolved; shared DNS left unchanged"
-      soft_reconnect_if_stalled "$now" "$outage" dns-failed || true
-      exit 0
-    fi
     flush_android_dns "$now"
     if dns_late_native_recovery "$now" "$outage"; then
       soft_reconnect_if_stalled "$now" "$outage" || true
@@ -1256,6 +1306,8 @@ else
   rm -f "$PATHLOG_FILE" 2>/dev/null || true
 fi
 
+fi
+
 attempts=$(cat "$ATTEMPT_FILE" 2>/dev/null)
 case "$attempts" in ''|*[!0-9]*) attempts=0;; esac
 # At most two GMS-only recycles per outage when the FCM destination is not
@@ -1282,13 +1334,23 @@ resolver=${path%% *}
 rest=${path#* }
 ip=${rest%% *}
 port=${rest##* }
-android_ip=$(android_resolve_mtalk 2>/dev/null || true)
-[ -n "$android_ip" ] || android_ip=primary-unavailable
+case "$resolver" in
+  scoped-gms-uid:*) android_ip=process-local-A;;
+  *) android_ip=$(android_resolve_mtalk 2>/dev/null || true); [ -n "$android_ip" ] || android_ip=primary-unavailable;;
+esac
 if [ "$verified_mcs" = 1 ]; then
   log_msg "FCM guard: outage=${outage}s MCS UID path verified resolver=$resolver endpoint=$ip:$port primary_dns=$android_ip; restarting GMS-host pid=$gpid attempt=$((attempts+1))"
 else
   log_msg "FCM guard: LAST-RESORT outage=${outage}s validated default network but MCS route unknown; GMS-host-only restart pid=$gpid attempt=$((attempts+1))"
 fi
+case "$resolver" in
+  scoped-gms-uid:*)
+    [ "$(fcm_state)" = disconnected ] || exit 0
+    read -r check_boot check_seen check_pid check_ticks check_net check_host check_ip check_extra < "$RUNDIR/fcm-ipv4-peer.state" || exit 0
+    [ "$check_pid" = "$gpid" ] && [ "$(proc_start_ticks "$gpid")" = "$check_ticks" ] &&
+      [ "$check_ip" = "$ip" ] && [ "$check_host" = "${resolver#scoped-gms-uid:}" ] &&
+      [ "$(dns_active_default_netid)" = "$check_net" ] || exit 0;;
+esac
 expected_uid=$(gms_uid_for_probe) || exit 0
 actual_uid=$(awk '/^Uid:/{print $2;exit}' "/proc/$gpid/status" 2>/dev/null)
 [ "$actual_uid" = "$expected_uid" ] || exit 0

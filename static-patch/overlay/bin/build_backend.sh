@@ -30,7 +30,7 @@ cleanup_build() {
 trap cleanup_build EXIT
 trap 'exit 1' HUP INT TERM
 mode=${1:-auto}
-[ "$mode" != retry ] || { rm -f "$B/quarantine" "$B/last-attempt" "$B/unsupported-key"; }
+[ "$mode" != retry ] || { rm -f "$B/quarantine" "$B/last-attempt" "$B/unsupported-key" "$B/retry-used"; }
 VM=$(find_art_vm) || { backend_note CORE_ONLY "ART VM unavailable; base guard remains active"; exit 0; }
 policy_hash=$(hash_file "$MODDIR/tools/policy.dex")
 generator_hash=$(hash_file "$MODDIR/tools/patcher.jar")

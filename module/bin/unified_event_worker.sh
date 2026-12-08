@@ -21,12 +21,53 @@ mkfifo -m 600 "$FIFO" || exit 1
 last_alarm=0
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
   logcat -b main -b events -v brief -T 1 \
-    --regex='sourcePkg=com[.]google[.]android[.]gms|stop [A-Za-z0-9._]+ due to SwipeUpClean|gtalk_connection' \
-    -s whetstone.activity:I am_kill:I gtalk_connection:I '*:S' > "$FIFO" 2>/dev/null &
+    --regex='sourcePkg=com[.]google[.]android[.]gms|stop [A-Za-z0-9._]+ due to SwipeUpClean|gtalk_connection|FCMU39 lookup (ok|fallback)|GMS scoped resolver hook installed|GMS resolver JNI entry unsupported' \
+    -s whetstone.activity:I am_kill:I gtalk_connection:I FCMU-DNS:I '*:S' > "$FIFO" 2>/dev/null &
   reader=$!
   # The parent owns this child and reaps it on restart/termination.
   while IFS= read -r line; do
     case "$line" in
+      *FCMU-DNS*'FCMU39 lookup '*|*FCMU-DNS*'GMS scoped resolver hook installed'*|*FCMU-DNS*'GMS resolver JNI entry unsupported'*)
+        # Diagnostics only; logcat text never authorizes a route/restart.
+        # A fixed two-file 128KiB budget survives reboot without raw dumps.
+        diag="$RUNDIR/fcm-ipv4-resolver.log"
+        [ ! -L "$diag" ] && [ ! -L "$diag.old" ] || continue
+        size=0
+        [ ! -f "$diag" ] || size=$(wc -c < "$diag" 2>/dev/null) || size=0
+        case "$size" in ''|*[!0-9]*) size=0;; esac
+        [ "$size" -lt 65536 ] || mv -f "$diag" "$diag.old" || continue
+        (umask 077; printf '%s %.240s\n' "$(date '+%F %T')" "$line" >> "$diag")
+        # Extract only live GMS PID metadata; a later TLS check is mandatory.
+        candidate=$(printf '%s\n' "$line" | awk '
+          /^I\/FCMU-DNS\([[:space:]]*[0-9]+\): FCMU39 lookup ok host=/ {
+            pid=$0; sub(/^I\/FCMU-DNS\([[:space:]]*/,"",pid); sub(/\).*/,"",pid)
+            if(pid!~/^[0-9]+$/) next
+            for(i=1;i<=NF;i++){
+              if($i~/^host=/){h=$i;sub(/^host=/,"",h)}
+              if($i~/^netid=/){n=$i;sub(/^netid=/,"",n)}
+              if($i~/^ip=/){a=$i;sub(/^ip=/,"",a)}
+            }
+            if(h~/^(mtalk|alt[1-8]-mtalk)\.google\.com$/ && n~/^[0-9]+$/ &&
+               a~/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print pid,n,h,a
+          }')
+        if [ -n "$candidate" ]; then
+          read -r cp cn ch ca <<EOF
+$candidate
+EOF
+          cu=$(pm list packages -U com.google.android.gms 2>/dev/null | awk '$1=="package:com.google.android.gms"{sub(/^uid:/,"",$2);print $2;exit}')
+          au=$(awk '/^Uid:/{print $2;exit}' "/proc/$cp/status" 2>/dev/null)
+          proc=$(tr '\000' '\n' < "/proc/$cp/cmdline" 2>/dev/null | head -n 1)
+          case "$proc" in com.google.android.gms|com.google.android.gms.persistent|com.google.android.gms:persistent)
+            if [ -n "$cu" ] && [ "$au" = "$cu" ]; then
+              ticks=$(worker_ticks "$cp")
+              case "$ticks" in ''|*[!0-9]*) :;; *)
+                (umask 077; printf '%s %s %s %s %s %s %s\n' "$(cat /proc/sys/kernel/random/boot_id)" "$(date +%s)" "$cp" "$ticks" "$cn" "$ch" "$ca" > "$RUNDIR/fcm-ipv4-peer.state.$$" &&
+                mv -f "$RUNDIR/fcm-ipv4-peer.state.$$" "$RUNDIR/fcm-ipv4-peer.state")
+              esac
+            fi;;
+          esac
+        fi
+        ;;
       *am_kill*' due to SwipeUpClean'*)
         # Never pass the private event FIFO through cmd/am/dumpsys Binder FDs.
         /system/bin/sh "$MODDIR/bin/swipe_unstop_worker.sh" --handle-line "$line" </dev/null >/dev/null 2>&1 || true

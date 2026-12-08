@@ -27,7 +27,7 @@ cat > "$T/bin/logcat" <<'MOCK'
 #!/bin/sh
 if [ "${1:-}" = --help ]; then echo 'logcat --regex supported'; exit 0; fi
 printf '%s\n' "$*" > "$FCM_TEST_LOGCAT_ARGS"
-printf '%s\n' 'I/gtalk_connection(123): [gms 0 UNKNOWN_HOST]'
+printf '%s\n' 'I/FCMU-DNS(123): FCMU39 lookup fallback host=mtalk.google.com netid=55 reason=udp-dns-timeout' 'I/gtalk_connection(123): [gms 0 UNKNOWN_HOST]'
 sleep 6
 MOCK
 chmod +x "$T/bin/logcat"
@@ -49,6 +49,9 @@ wait "$worker" 2>/dev/null || true
 grep -qx 'alarm-event' "$FCM_TEST_EVENTS"
 grep -Fq -- '-b main -b events' "$FCM_TEST_LOGCAT_ARGS"
 grep -Fq -- 'gtalk_connection:I' "$FCM_TEST_LOGCAT_ARGS"
+grep -Fq -- 'FCMU-DNS:I' "$FCM_TEST_LOGCAT_ARGS"
+grep -Fq 'reason=udp-dns-timeout' "$T/runtime/fcm-ipv4-resolver.log"
+[ ! -e "$T/runtime/fcm-ipv4-peer.state" ]
 grep -Fq -- '--regex=' "$FCM_TEST_LOGCAT_ARGS"
 grep -Fq -- 'whetstone.activity:I am_kill:I gtalk_connection:I' "$FCM_TEST_LOGCAT_ARGS"
 [ ! -e "$T/runtime/events.$worker.fifo" ] || { echo 'FAIL: fifo leak' >&2; exit 1; }

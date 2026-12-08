@@ -70,18 +70,20 @@ fcm_hosts_tls_failure_reason() (
 )
 
 fcm_hosts_tls_ready() {
-  h_tls_ip=$1; h_tls_uid=$2
+  h_tls_ip=$1; h_tls_uid=$2; h_tls_host=${3:-mtalk.google.com}; h_tls_port=${4:-5228}
   [ -x /system/bin/curl ] || return 1
-  case "$h_tls_ip" in ''|*[!0-9.]*) return 1;; esac
+  [ "$(printf '%s\n' "$h_tls_ip" | fcm_hosts_ipv4)" = "$h_tls_ip" ] || return 1
+  case "$h_tls_host" in mtalk.google.com|alt[1-8]-mtalk.google.com) ;; *) return 1;; esac
+  case "$h_tls_port" in 5228|5229|5230) ;; *) return 1;; esac
   case "$h_tls_uid" in ''|*[!0-9]*) return 1;; esac
   h_tls_log=$("$BB" timeout -k 1 8 su -s /system/bin/sh "$h_tls_uid" -c \
-    "/system/bin/curl -4 --noproxy '*' -v --head --connect-timeout 4 --max-time 6 --resolve mtalk.google.com:5228:$h_tls_ip -w 'FCMU_TCP=%{time_connect} FCMU_TLS=%{time_appconnect}\n' https://mtalk.google.com:5228/ -o /dev/null" 2>&1 || true)
+    "/system/bin/curl -4 --noproxy '*' -v --head --connect-timeout 4 --max-time 6 --resolve $h_tls_host:$h_tls_port:$h_tls_ip -w 'FCMU_TCP=%{time_connect} FCMU_TLS=%{time_appconnect}\n' https://$h_tls_host:$h_tls_port/ -o /dev/null" 2>&1 || true)
   if printf '%s\n' "$h_tls_log" | grep -Fq 'SSL certificate verify ok.' &&
-      printf '%s\n' "$h_tls_log" | grep -Fq 'host "mtalk.google.com" matched cert'; then
+      printf '%s\n' "$h_tls_log" | grep -Fq "host \"$h_tls_host\" matched cert"; then
     return 0
   fi
   h_tls_reason=$(fcm_hosts_tls_failure_reason "$h_tls_log")
-  log_msg "FCM guard: direct MCS TLS rejected ip=$h_tls_ip reason=$h_tls_reason"
+  log_msg "FCM guard: direct MCS TLS rejected host=$h_tls_host ip=$h_tls_ip port=$h_tls_port reason=$h_tls_reason"
   return 1
 }
 

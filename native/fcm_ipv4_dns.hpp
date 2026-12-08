@@ -16,5 +16,5 @@ std::vector<IPv4> parse_answer(const uint8_t* packet, size_t size,
 // before sending. On failure the resolver never tries an unrelated server.
 using BindSocket = int (*)(uint64_t network, int fd);
 std::vector<IPv4> query(std::string_view host, const std::vector<IPv4>& servers,
-                        uint64_t network, BindSocket bind);
+                        uint64_t network, BindSocket bind, const char** reason = nullptr);
 }

@@ -142,41 +142,98 @@ std::vector<IPv4> parse_answer(const uint8_t* b,size_t n,std::string_view input,
     }
     return {};
 }
+namespace {
+using Clock=std::chrono::steady_clock;
+using Deadline=Clock::time_point;
+int wait_fd(int fd,short events,Deadline end){
+    while(Clock::now()<end){
+        auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(end-Clock::now()).count();
+        if(ms<=0) return 0;
+        pollfd p{fd,events,0};
+        int rc=poll(&p,1,int(ms));
+        if(rc<0&&errno==EINTR) continue;
+        if(rc<=0) return rc;
+        return (p.revents&events)?1:-1;
+    }
+    return 0;
+}
+bool transfer(int fd,uint8_t* data,size_t n,bool writing,Deadline end){
+    while(n){
+        if(wait_fd(fd,writing?POLLOUT:POLLIN,end)!=1) return false;
+        ssize_t got=writing?send(fd,data,n,MSG_NOSIGNAL):recv(fd,data,n,0);
+        if(got<0&&(errno==EINTR||errno==EAGAIN||errno==EWOULDBLOCK)) continue;
+        if(got<=0) return false;
+        data+=got;n-=size_t(got);
+    }
+    return true;
+}
+std::vector<IPv4> tcp_query(const sockaddr_in& dst,const std::vector<uint8_t>& q,
+                           std::string_view host,uint16_t id,uint64_t net,
+                           BindSocket bind,Deadline end,const char*& why){
+    Fd s{socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,IPPROTO_TCP)};
+    if(s.fd<0){why="tcp-dns-socket";return {};}
+    if(bind(net,s.fd)!=0){why="tcp-dns-bind";return {};}
+    int rc=connect(s.fd,reinterpret_cast<const sockaddr*>(&dst),sizeof dst);
+    if(rc!=0){
+        if(errno!=EINPROGRESS||wait_fd(s.fd,POLLOUT,end)!=1){why="tcp-dns-connect";return {};}
+        int error=0;socklen_t n=sizeof error;
+        if(getsockopt(s.fd,SOL_SOCKET,SO_ERROR,&error,&n)!=0||error){why="tcp-dns-connect";return {};}
+    }
+    std::vector<uint8_t> frame={uint8_t(q.size()>>8),uint8_t(q.size())};
+    frame.insert(frame.end(),q.begin(),q.end());
+    uint8_t len[2]{};
+    if(!transfer(s.fd,frame.data(),frame.size(),true,end)||!transfer(s.fd,len,2,false,end)){
+        why="tcp-dns-io";return {};
+    }
+    size_t size=u16(len);
+    if(size<12||size>kMaxPacket){why="tcp-dns-length";return {};}
+    std::vector<uint8_t> answer(size);
+    if(!transfer(s.fd,answer.data(),size,false,end)){why="tcp-dns-io";return {};}
+    auto result=parse_answer(answer.data(),answer.size(),host,id);
+    why=result.empty()?"tcp-dns-invalid-answer":"tcp-dns-ok";
+    return result;
+}
+}
 std::vector<IPv4> query(std::string_view host,const std::vector<IPv4>& servers,
-                        uint64_t network,BindSocket bind) {
+                        uint64_t network,BindSocket bind,const char** reason) {
+    const char* why="invalid-query";
+    if(reason)*reason=why;
     if(!allowed_host(host)||!network||!bind) return {};
     using namespace std::chrono;
-    const auto deadline=steady_clock::now()+milliseconds(2200);
+    // At most two current-network servers, UDP then TCP, one shared budget.
+    const auto deadline=Clock::now()+milliseconds(3600);
     unsigned tried=0;
     for(const auto& server:servers){
-        if(++tried>2||steady_clock::now()>=deadline) break;
-        // Local routers / carrier DNS may legitimately use private IPv4.
+        if(++tried>2||Clock::now()>=deadline) break;
         if(server[0]==0||server[0]==127||server[0]>=224) continue;
         const uint16_t id=uint16_t(arc4random_uniform(65536));
         const auto q=make_query(host,id);
         if(q.empty()) return {};
-        Fd s{socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,IPPROTO_UDP)};
-        if(s.fd<0||bind(network,s.fd)!=0) continue;
         sockaddr_in dst{};
         dst.sin_family=AF_INET;dst.sin_port=htons(53);
         std::memcpy(&dst.sin_addr,server.data(),4);
-        if(connect(s.fd,reinterpret_cast<sockaddr*>(&dst),sizeof dst)!=0) continue;
-        if(send(s.fd,q.data(),q.size(),0)!=static_cast<ssize_t>(q.size())) continue;
-        auto end=std::min(deadline,steady_clock::now()+milliseconds(1100));
-        while(steady_clock::now()<end){
-            auto left=duration_cast<milliseconds>(end-steady_clock::now()).count();
-            if(left<=0) break;
-            pollfd p{s.fd,POLLIN,0};
-            int rc=poll(&p,1,int(left));
-            if(rc<0&&errno==EINTR) continue;
-            if(rc<=0||!(p.revents&POLLIN)) break;
+        Fd s{socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,IPPROTO_UDP)};
+        if(s.fd<0){why="udp-dns-socket";continue;}
+        if(bind(network,s.fd)!=0){why="udp-dns-bind";continue;}
+        if(connect(s.fd,reinterpret_cast<sockaddr*>(&dst),sizeof dst)!=0){why="udp-dns-connect";continue;}
+        if(send(s.fd,q.data(),q.size(),0)!=static_cast<ssize_t>(q.size())){why="udp-dns-send";continue;}
+        auto end=std::min(deadline,Clock::now()+milliseconds(850));
+        why="udp-dns-timeout";
+        while(Clock::now()<end){
+            if(wait_fd(s.fd,POLLIN,end)!=1) break;
             uint8_t answer[kMaxPacket];
             ssize_t got=recv(s.fd,answer,sizeof answer,MSG_TRUNC);
-            if(got<12||got>ssize_t(sizeof answer)) continue;
+            if(got<12||got>ssize_t(sizeof answer)){why="udp-dns-length";continue;}
             auto addresses=parse_answer(answer,size_t(got),host,id);
-            if(!addresses.empty()) return addresses;
+            if(!addresses.empty()){if(reason)*reason="udp-dns-ok";return addresses;}
+            why="udp-dns-invalid-answer";
+            if(u16(answer)==id&&(u16(answer+2)&0x8200)==0x8200) break;
         }
+        auto addresses=tcp_query(dst,q,host,id,network,bind,
+                  std::min(deadline,Clock::now()+milliseconds(950)),why);
+        if(!addresses.empty()){if(reason)*reason=why;return addresses;}
     }
+    if(reason)*reason=why;
     return {};
 }
 }

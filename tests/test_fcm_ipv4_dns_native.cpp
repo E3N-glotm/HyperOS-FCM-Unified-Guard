@@ -77,6 +77,12 @@ int main(){
         for(unsigned j=0;j<1+rng()%7;++j) m[rng()%m.size()]=uint8_t(rng());
         for(auto x:parse(m)) assert(public_ipv4(x));
     }
+    const char* reason=nullptr;
+    auto deny=[](uint64_t,int){return -1;};
+    assert(query("mtalk.google.com",{{192,0,2,53}},1,deny,&reason).empty());
+    assert(std::string(reason)=="udp-dns-bind");
+    assert(query("example.com",{{192,0,2,53}},1,deny,&reason).empty());
+    assert(std::string(reason)=="invalid-query");
     puts("PASS: exact host allowlist, A-only request, compression, CNAME, public IPv4, malformed/truncated/mismatched replies, 50000 mutations");
     return 0;
 }
