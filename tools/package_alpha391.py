@@ -25,6 +25,12 @@ with zipfile.ZipFile(base) as src:
     assert prop.count(b"version=0.4.0-alpha.39\n")==1
     assert prop.count(b"versionCode=40039\n")==1
     replacements["module.prop"]=prop.replace(b"version=0.4.0-alpha.39\n",b"version=0.4.0-alpha.39.1\n").replace(b"versionCode=40039\n",b"versionCode=40040\n")
+    installer=(root/"static-patch/overlay/customize.sh").read_bytes()
+    anchor=b"# alpha39.1: stage one safe retry"
+    assert installer.count(anchor)==1
+    tail=installer[installer.index(anchor):]
+    assert b"backend_prepare_quarantine_retry" in tail and b"\r" not in tail
+    replacements["customize.sh"]=src.read("customize.sh")+b"\n"+tail
     assert set(replacements)<=set(src.namelist())
     with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as dst:
         for info in src.infolist():dst.writestr(copy.copy(info),replacements.get(info.filename,src.read(info.filename)))

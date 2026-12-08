@@ -78,3 +78,13 @@ ui_print "- Installed. Unsupported interfaces degrade individual features, not t
 ui_print "- Magisk indicators: green=verified checks OK; gray=unverified; yellow/red=observed abnormality."
 ui_print "- OTA automatically re-detects and rebuilds. No manual ZIP reinstall or automatic reboot."
 ui_print "- User controls disabling/uninstalling this module."
+
+# alpha39.1: stage one safe retry of an intact quarantined static cache
+# before the next normal reboot, never mount the framework from installer.
+(
+  MODDIR=$MODPATH
+  . "$MODDIR/bin/static_common.sh"
+  if backend_prepare_quarantine_retry; then
+    ui_print "- Verified static cache: one bounded recovery trial on next reboot."
+  fi
+) || true
