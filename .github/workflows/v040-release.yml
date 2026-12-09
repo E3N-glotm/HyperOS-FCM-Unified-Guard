@@ -1,0 +1,28 @@
+name: Verify v0.4.0 stable promotion
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v040-release.yml', 'tools/package_v040.py', 'docs/V040_RELEASE.md']
+permissions:
+  contents: read
+jobs:
+  verify-stable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Promote exact alpha39.1 binary without changing runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BASE=HyperOS-FCM-Unified-Guard-v0.4.0-alpha.39.1-integrated.zip
+          OUT=dist/HyperOS-FCM-Unified-Guard-v0.4.0-integrated.zip
+          gh release download v0.4.0-alpha.39.1 --pattern "$BASE" --dir "$RUNNER_TEMP"
+          python3 tools/package_v040.py "$RUNNER_TEMP/$BASE" "$OUT"
+          (cd dist && sha256sum -c *.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FCMU-v040-stable
+          path: dist/*
+          if-no-files-found: error
