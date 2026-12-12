@@ -10,6 +10,9 @@ else
 fi
 
 DOWN_FILE=$RUNDIR/fcm_down_since.epoch
+if [ -r "$MODDIR/bin/fcm_sleep_network.sh" ]; then
+  . "$MODDIR/bin/fcm_sleep_network.sh"
+fi
 LAST_FILE=$RUNDIR/fcm_recover.epoch
 ATTEMPT_FILE=$RUNDIR/fcm_recover.attempts
 PATHLOG_FILE=$RUNDIR/fcm_path_fail_log.epoch
@@ -315,6 +318,18 @@ soft_reconnect_if_stalled() {
 
   soft_last=$(cat "$SOFT_RECONNECT_FILE" 2>/dev/null)
   case "$soft_last" in ''|*[!0-9]*) soft_last=0;; esac
+  # HyperOS clears the OEM sleep whitelist when it releases the network.
+  # Check on the existing outage poll, never on the healthy path. Re-read
+  # the actual client state before advancing one GMS soft retry.
+  if [ "${3:-}" = scoped-dns ] && [ "${network_condition:-}" = validated ] &&
+     [ "${state:-}" = disconnected ] && [ "$soft_outage" -ge 120 ] &&
+     [ $((soft_now-soft_last)) -ge 30 ] &&
+     command -v fcm_sleep_exit_once >/dev/null 2>&1 &&
+     fcm_sleep_exit_once "$((soft_now-soft_outage))" "${network_report#validated }"; then
+    [ "$(fcm_state)" = disconnected ] || return 0
+    soft_gap=30
+    soft_reason=validated-sleep-exit
+  fi
   [ $((soft_now-soft_last)) -ge "$soft_gap" ] 2>/dev/null || return 1
   printf '%s\n' "$soft_now" > "$SOFT_RECONNECT_FILE"
 

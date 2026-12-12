@@ -17,4 +17,6 @@ subprocess.run(["javac", "--release", "8", "-d", str(out), *map(str,source),
                 *map(str, tests)], check=True)
 subprocess.run(["java", "-cp", str(out),
                 "io.github.e3n.fcmu.pk.PowerKeeperRuntimePolicyTest"], check=True)
+subprocess.run(["java", "-cp", str(out),
+                "io.github.e3n.fcmu.pk.SleepNetworkPolicyTest"], check=True)
 print("POWERKEEPER_RUNTIME_POLICY_TESTS_PASS")

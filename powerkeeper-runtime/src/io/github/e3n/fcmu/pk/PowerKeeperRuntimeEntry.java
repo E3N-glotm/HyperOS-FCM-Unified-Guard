@@ -43,12 +43,12 @@ public final class PowerKeeperRuntimeEntry {
         "164f2b6271eef11afaf5c97984011f01329173099accf69bada3b815a26cbd44"
     };
 
-    private static boolean verifiedGmsDnsSemantics(Context context) {
+    private static String powerKeeperApkHash(Context context) {
         try {
             if (context == null || !"com.miui.powerkeeper".equals(context.getPackageName()))
-                return false;
+                return null;
             String path = context.getApplicationInfo().sourceDir;
-            if (path == null || !path.endsWith(".apk")) return false;
+            if (path == null || !path.endsWith(".apk")) return null;
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] bytes = new byte[32768];
             // One read at process initialization only; not a recurring poll.
@@ -63,13 +63,31 @@ public final class PowerKeeperRuntimeEntry {
                 hex.append(Character.forDigit((b >>> 4) & 15, 16));
                 hex.append(Character.forDigit(b & 15, 16));
             }
-            for (String known : VERIFIED_GMS_DNS_APK_SHA256) {
-                if (known.equals(hex.toString())) return true;
-            }
+            return hex.toString();
         } catch (Throwable ignored) {
             // An unreadable/updated APK is not evidence of matching semantics.
+            return null;
         }
-        return false;
+    }
+
+    private static void installSleepNetwork(final Context context, String hash) {
+        try {
+            String status = SleepNetworkPolicy.install(context.getClassLoader(), hash,
+                    new NativeInstaller(), new SleepNetworkPolicy.Environment() {
+                @Override public int exclusiveGmsUid() {
+                    int uid = verifiedGmsUid(context);
+                    if (uid < 10000 || uid > 19999) return -1;
+                    String[] packages = context.getPackageManager().getPackagesForUid(uid);
+                    return packages != null && packages.length == 1 &&
+                            PowerKeeperRuntimePolicy.GMS.equals(packages[0]) ? uid : -1;
+                }
+                @Override public long elapsedMillis() { return android.os.SystemClock.elapsedRealtime(); }
+                @Override public void audit(String event) { runtimeAudit(context, event, true); }
+            });
+            runtimeAudit(context, "hook pk.sleep.network=" + status, true);
+        } catch (Throwable ignored) {
+            runtimeAudit(context, "hook pk.sleep.network=unavailable", true);
+        }
     }
 
     private static int verifiedGmsUid(Context context) {
@@ -226,7 +244,8 @@ public final class PowerKeeperRuntimeEntry {
                 // NetdExecutor. Only the independently verified APK
                 // semantics + a freshly resolved GMS UID allow this narrow
                 // additional hook. Others receive the existing safe hooks.
-                boolean dnsVerified = verifiedGmsDnsSemantics(context);
+                String apkHash = powerKeeperApkHash(context);
+                boolean dnsVerified = java.util.Arrays.asList(VERIFIED_GMS_DNS_APK_SHA256).contains(apkHash);
                 int gmsUid = dnsVerified ? verifiedGmsUid(context) : -1;
                 PowerKeeperRuntimePolicy.Report report =
                         PowerKeeperRuntimePolicy.install(
@@ -248,6 +267,7 @@ public final class PowerKeeperRuntimeEntry {
                 // A hook preventing future deny does not clear a restriction
                 // that was set during OEM initialization before attach.
                 restoreGmsDnsOnce(context, gmsUid, dnsVerified, report);
+                installSleepNetwork(context, apkHash);
                 Log.i(TAG, "PowerKeeper hooks installed=" + report.installed()
                         + " (runtime behavior unverified)");
             } catch (Throwable unsupportedRom) {

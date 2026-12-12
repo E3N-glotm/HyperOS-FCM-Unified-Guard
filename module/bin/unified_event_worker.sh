@@ -54,9 +54,13 @@ while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; do
           read -r cp cn ch ca <<EOF
 $candidate
 EOF
-          cu=$(pm list packages -U com.google.android.gms 2>/dev/null | awk '$1=="package:com.google.android.gms"{sub(/^uid:/,"",$2);print $2;exit}')
+          # Binder rejects the private logcat FIFO as stdin on Android 17.
+          # A failed identity check must never be treated as a valid peer.
+          cu=$(pm list packages -U --user 0 com.google.android.gms </dev/null 2>/dev/null |
+            awk '$1=="package:com.google.android.gms" && $2~/^uid:[0-9]+$/ {sub(/^uid:/,"",$2);print $2;exit}')
+          [ -n "$cu" ] || continue
           au=$(awk '/^Uid:/{print $2;exit}' "/proc/$cp/status" 2>/dev/null)
-          proc=$(tr '\000' '\n' < "/proc/$cp/cmdline" 2>/dev/null | head -n 1)
+          proc=$(tr '\000' '\n' 2>/dev/null < "/proc/$cp/cmdline" | head -n 1)
           case "$proc" in com.google.android.gms|com.google.android.gms.persistent|com.google.android.gms:persistent)
             if [ -n "$cu" ] && [ "$au" = "$cu" ]; then
               ticks=$(worker_ticks "$cp")

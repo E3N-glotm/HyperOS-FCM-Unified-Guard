@@ -23,9 +23,19 @@ MOCK
 cat > "$T/bin/logcat" <<'MOCK'
 #!/bin/sh
 case "$1" in --help) echo --regex; exit 0;; esac
+echo 'I/FCMU-DNS( 1234): FCMU39 lookup ok host=mtalk.google.com netid=105 reason=udp-dns-ok ip=192.0.2.1 count=1'
 echo 'I/am_kill(1): stop com.example.app due to SwipeUpClean'
 echo 'I/whetstone.activity(1): sourcePkg=com.google.android.gms targetPkg=com.example.app'
 while [ ! -e "$FCM_UNIFIED_RUNTIME/alarm-handled" ]; do /bin/sleep 0.01; done
+MOCK
+cat > "$T/bin/pm" <<'MOCK'
+#!/bin/sh
+if python -c 'import os,stat,sys; sys.exit(not stat.S_ISCHR(os.fstat(0).st_mode))'; then
+  echo 'PASS package-uid' >> "$STDIN_AUDIT"
+else
+  echo 'FAIL inherited FIFO: package-uid' >> "$STDIN_AUDIT"
+fi
+exit 1
 MOCK
 cat > "$T/bin/sleep" <<'MOCK'
 #!/bin/sh
@@ -55,4 +65,5 @@ grep -q '^PASS inotify:' "$T/result"
 grep -qx 'PASS config-event' "$T/result"
 grep -qx 'PASS --handle-line' "$T/result"
 grep -qx 'PASS alarm-event' "$T/result"
-echo 'PASS: all four event dispatch paths isolate Binder stdin from private FIFOs'
+grep -qx 'PASS package-uid' "$T/result"
+echo 'PASS: all five event dispatch paths isolate Binder stdin from private FIFOs'

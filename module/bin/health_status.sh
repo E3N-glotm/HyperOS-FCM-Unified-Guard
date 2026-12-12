@@ -266,6 +266,10 @@ if [ -n "$pk_runtime_audit" ] && [ -r "$pk_runtime_audit" ]; then
   fi
 fi
 if [ "$pk_audit_fresh" = 1 ]; then
+  if [ -r "$MODDIR/bin/fcm_sleep_network.sh" ]; then
+    . "$MODDIR/bin/fcm_sleep_network.sh"
+    fcm_sleep_health
+  fi
   if grep -Fq 'hook pk.gms.updateFrameworkGmsNetStatus=hook_installed' "$pk_runtime_audit" 2>/dev/null &&
      grep -Fq 'hook pk.doze.whitelist=hook_installed' "$pk_runtime_audit" 2>/dev/null; then
     emit GREEN PK_METHODS "Verified PowerKeeper GmsObserver and Doze OEM ART hooks installed (message delivery not tested)"
@@ -314,6 +318,17 @@ backend_unverified=0
 case "$phase:$mounted" in
  ACTIVE:0|MOUNTED:0) backend_unverified=1; detail='framework payload not verified in this boot; no mount failure proven';;
 esac
+# A readable stock source matching the cached pre-patch digests is positive
+# evidence. A missing read or an unknown fingerprint is only inconclusive.
+if [ "$backend_unverified" = 1 ] && [ -n "$capfile" ] &&
+   { [ "$SOURCE_SERVICES_SHA256" != "$PATCHED_SERVICES_SHA256" ] ||
+     [ "$SOURCE_MIUI_SHA256" != "$PATCHED_MIUI_SHA256" ]; } && cache_source_ok; then
+  phase=ERROR
+  detail='stock framework verified while backend expected a mounted payload'
+fi
+case "$phase:$detail" in
+  ERROR:*'see build.log'*) detail="$detail (backend/build.log)";;
+esac
 case "$phase" in
  ACTIVE) if [ "$backend_unverified" = 1 ]; then emit GRAY BACKEND "$detail"; else emit GREEN BACKEND "$detail"; fi;;
  ERROR|QUARANTINED) emit RED BACKEND "$detail";;
@@ -356,6 +371,9 @@ esac
 # Gray describes missing/partial evidence without elevating any warning lamp.
 [ "$unknown_count" -eq 0 ] || label="$label（另${unknown_count}项待核验）"
 phase_label=$(backend_phase_label "$phase")
+if [ "$backend_unverified" = 1 ] && [ "$phase" != ERROR ]; then
+  phase_label='框架挂载待核验'
+fi
 # fcm_label was determined using both GMS and the current network state.
 summary="$lamp $label | FCM$fcm_label | 框架$framework_label | $phase_label"
 printf '%s\n' "$summary" > "$RUNDIR/health-summary.txt"

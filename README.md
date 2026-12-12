@@ -2,13 +2,15 @@
 
 **简体中文 | [English](README_EN.md)**
 
-单个 Magisk 模块，集成 Millet/FCM 基础守护、按系统接口生成的自适应框架策略，以及 **PowerKeeper 专项 Zygisk 原生 Hook**。当前推荐版本 **v0.4.0-alpha.32（Latest）**：不依赖 FCM Live APK 或 LSPosed；PowerKeeper 原生功能需要 ARM64 及可用的 Zygisk/Zygisk Next，缺失时基础守护与静态策略仍独立运行。
+统一 Magisk 模块集成 FCM 与 Millet 守护、自适应框架策略和 PowerKeeper 运行时。当前正式版为 **v0.4.1（Latest）**。PowerKeeper 功能需要 ARM64 和可用的 Zygisk 或 Zygisk Next，基础守护可以独立运行。
 
-**[Latest Release](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/latest) · [下载 Magisk ZIP](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.0-alpha.32/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.32-integrated.zip) · [SHA-256](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.0-alpha.32/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.32-integrated.zip.sha256)**
+**[Latest Release](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/latest) · [下载 Magisk ZIP](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.1/HyperOS-FCM-Unified-Guard-v0.4.1-integrated.zip) · [SHA-256](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.1/HyperOS-FCM-Unified-Guard-v0.4.1-integrated.zip.sha256)**
 
-> 当前仍为测试版。GitHub 的 Latest 标记用于提供最新下载入口，不代表已完成多机型、真实 OTA、端到端推送或续航验收。详见 [验证记录](static-patch/VALIDATION.md)。
+## v0.4.1 睡眠联网与断线恢复
 
-## v0.4.0-alpha.32：DNS 恢复额度与锁屏执行修复（Latest）
+在已核验的 PowerKeeper 上保留原有睡眠联网名单，并为 Google Play 服务补发放行请求。解除限网后若仍离线，可提前软重连一次。修复 Android 17 事件管道导致的 GMS 身份查询失败。覆盖安装后正常重启，整夜送达效果仍需实测。详见[发布说明](docs/V041_RELEASE.md)。
+
+## v0.4.0-alpha.32 DNS 恢复额度与锁屏执行修复
 
 预检查与实际恢复事务分开计数，增加分阶段日志和短时唤醒锁，兼容无 Box 的环境。详见 [发布说明](docs/ALPHA32_RELEASE.md)。
 

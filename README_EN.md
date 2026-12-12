@@ -2,13 +2,15 @@
 
 **[简体中文](README.md) | English**
 
-A single Magisk module combining the Millet/FCM guard, adaptive framework policies, and a scoped **PowerKeeper Zygisk native runtime**. Current recommended release: **v0.4.0-alpha.32 (Latest)**. Neither the FCM Live APK nor LSPosed is required. PowerKeeper native hooks require ARM64 and working Zygisk/Zygisk Next; the base guard and framework backend run independently when Zygisk is unavailable.
+A single Magisk module integrating FCM and Millet protection, adaptive framework policies and a PowerKeeper runtime. The current release is **v0.4.1 (Latest)**. The PowerKeeper integration requires ARM64 and Zygisk or Zygisk Next. The base guard runs independently.
 
-**[Latest Release](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/latest) · [Download Magisk ZIP](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.0-alpha.32/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.32-integrated.zip) · [SHA-256](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.0-alpha.32/HyperOS-FCM-Unified-Guard-v0.4.0-alpha.32-integrated.zip.sha256)**
+**[Latest Release](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/latest) · [Download Magisk ZIP](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.1/HyperOS-FCM-Unified-Guard-v0.4.1-integrated.zip) · [SHA-256](https://github.com/E3N-glotm/HyperOS-FCM-Unified-Guard/releases/download/v0.4.1/HyperOS-FCM-Unified-Guard-v0.4.1-integrated.zip.sha256)**
 
-> This is still a test build. GitHub's Latest label provides a current download entry; it does not mean that cross-device, real OTA, end-to-end push or battery validation is complete. See the [validation record](static-patch/VALIDATION.md).
+## v0.4.1 · Sleep networking and reconnect recovery
 
-## v0.4.0-alpha.32: DNS recovery budget and suspend handling (Latest)
+Preserves the existing HyperOS sleep allowlist and requests access for Google Play services on the verified PowerKeeper build. An observed sleep exit can trigger one early retry after a confirmed outage. The event worker now isolates the package query from its log pipe on Android 17. Reboot after updating. Overnight push delivery still needs verification. See the [release notes](docs/V041_RELEASE.md).
+
+## v0.4.0-alpha.32 · DNS recovery budget and suspend handling
 
 Separates readiness and transaction budgets, adds stage diagnostics and a bounded wake lock. See [release notes](docs/ALPHA32_RELEASE.md).
 

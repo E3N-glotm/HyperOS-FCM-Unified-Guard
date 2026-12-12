@@ -137,12 +137,18 @@ esac
   self.assertEqual(self.state(),"MOUNTED");self.script("service.sh")
   self.assertEqual(self.state(),"ACTIVE");self.assertIn("🟢",self.health())
   self.assertIn("name=HyperOS FCM Unified Guard 🟢",(self.mod/"module.prop").read_text())
- def test_partial_adaptation_is_yellow(self):
-  self.build("partial");self.boot();self.assertIn("🟡",self.health())
-  self.assertIn("greeze.limit\tmissing-interface",(self.run/"health-status.txt").read_text())
+ def test_partial_adaptation_distinguishes_missing_and_failed(self):
+  self.build("partial");self.boot();self.assertIn("框架9/10",self.health())
+  self.assertIn("GRAY\tgreeze.limit\tmissing-interface",(self.run/"health-status.txt").read_text())
+  caps=self.cache()/"capabilities.tsv"
+  caps.write_text(caps.read_text().replace("unavailable\tmissing-interface","failed\tconfirmed-error"))
+  self.assertIn("🟡",self.health())
+  self.assertIn("YELLOW\tgreeze.limit",(self.run/"health-status.txt").read_text())
  def test_no_capabilities_remains_installed(self):
   self.build("none");self.assertEqual(self.state(),"CORE_ONLY")
-  self.assertFalse((self.mod/"disable").exists());self.assertIn("🟡",self.health())
+  self.assertFalse((self.mod/"disable").exists());self.assertIn("基础模式",self.health())
+  self.assertIn("GRAY\tBACKEND",(self.run/"health-status.txt").read_text())
+  self.assertIn("GRAY\tgreeze.limit\tmissing-interface",(self.run/"health-status.txt").read_text())
  def test_disconnection_is_red_with_details(self):
   self.build();self.boot();self.assertIn("🔴",self.health("disconnected"))
   self.assertIn("connection disconnected",(self.run/"health-status.txt").read_text())
@@ -172,7 +178,8 @@ esac
 """)
   self.script("bin/health_status.sh","--cached")
   self.assertIn("FCM未知",(self.run/"health-summary.txt").read_text())
-  self.assertIn("YELLOW\tFCM",(self.run/"health-status.txt").read_text())
+  self.assertIn("GRAY\tFCM",(self.run/"health-status.txt").read_text())
+  self.assertNotIn("GREEN\tFCM",(self.run/"health-status.txt").read_text())
  def test_cached_health_recent_observation_avoids_extra_probe(self):
   self.build();self.boot();self.script("service.sh")
   cache=self.run/"fcm-observed.state"
@@ -302,7 +309,14 @@ esac
   self.build();self.boot()
   summary=self.health()
   self.assertIn("框架已挂载",summary);self.assertIn("无需再次重启",summary)
-  self.assertIn("🟡",summary);self.assertNotIn("待重启",summary)
+  self.assertIn("GRAY\tBACKEND",(self.run/"health-status.txt").read_text())
+  self.assertNotIn("待重启",summary);self.assertNotIn("框架已加载",summary)
+ def test_inconclusive_mount_does_not_claim_loaded_or_failure(self):
+  self.build();self.boot();self.script("service.sh")
+  self.services.write_text("unrecognized-version")
+  summary=self.health()
+  self.assertIn("框架挂载待核验",summary);self.assertNotIn("框架已加载",summary)
+  self.assertIn("GRAY\tBACKEND",(self.run/"health-status.txt").read_text())
  def test_active_state_without_actual_payload_does_not_claim_loaded(self):
   self.build();self.boot();self.script("service.sh")
   self.services.write_text("stock-v1");self.oem.write_text("oem-v1")

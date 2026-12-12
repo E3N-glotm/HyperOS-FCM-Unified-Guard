@@ -153,6 +153,17 @@ backend_unverified=0
 case "$phase:$mounted" in
  ACTIVE:0|MOUNTED:0) backend_unverified=1; detail='framework payload not verified in this boot; no mount failure proven';;
 esac
+# A readable stock source matching the cached pre-patch digests is positive
+# evidence. A missing read or an unknown fingerprint is only inconclusive.
+if [ "$backend_unverified" = 1 ] && [ -n "$capfile" ] &&
+   { [ "$SOURCE_SERVICES_SHA256" != "$PATCHED_SERVICES_SHA256" ] ||
+     [ "$SOURCE_MIUI_SHA256" != "$PATCHED_MIUI_SHA256" ]; } && cache_source_ok; then
+  phase=ERROR
+  detail='stock framework verified while backend expected a mounted payload'
+fi
+case "$phase:$detail" in
+  ERROR:*'see build.log'*) detail="$detail (backend/build.log)";;
+esac
 case "$phase" in
  ACTIVE) if [ "$backend_unverified" = 1 ]; then emit GRAY BACKEND "$detail"; else emit GREEN BACKEND "$detail"; fi;;
  ERROR|QUARANTINED) emit RED BACKEND "$detail";;
@@ -194,6 +205,9 @@ case "$level" in
 esac
 [ "$unknown_count" -eq 0 ] || label="$label（另${unknown_count}项待核验）"
 phase_label=$(backend_phase_label "$phase")
+if [ "$backend_unverified" = 1 ] && [ "$phase" != ERROR ]; then
+  phase_label='框架挂载待核验'
+fi
 case "$observed" in connected) fcm_label='在线';; disconnected) fcm_label='断开';; *) fcm_label='未知';; esac
 summary="$lamp $label | FCM$fcm_label | 框架$framework_label | $phase_label"
 printf '%s\n' "$summary" > "$RUNDIR/health-summary.txt"
