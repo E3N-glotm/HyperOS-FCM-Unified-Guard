@@ -15,6 +15,10 @@ final class SleepNetworkPolicy implements Interceptor {
     // before the sleep broadcast. A different APK needs independent review.
     private static final String VERIFIED_APK =
             "164f2b6271eef11afaf5c97984011f01329173099accf69bada3b815a26cbd44";
+    // Sleep-path candidate for the exact HyperOS 4.0.8.0.XPCCNXM APK.
+    // This fingerprint is intentionally not a claim about any DNS handler.
+    private static final String VERIFIED_SLEEP_APK_OS408 =
+            "0f6b1b790a81b9c4a641bd0fd3b9a93151b831a270be36fe5b685b53182ceb5b";
 
     interface Environment {
         int exclusiveGmsUid();
@@ -23,7 +27,8 @@ final class SleepNetworkPolicy implements Interceptor {
     }
 
     static String install(ClassLoader loader, String apkHash, Installer hooks, Environment env) {
-        if (!VERIFIED_APK.equals(apkHash)) return "unverified_apk";
+        if (!VERIFIED_APK.equals(apkHash) && !VERIFIED_SLEEP_APK_OS408.equals(apkHash))
+            return "unverified_apk";
         if (loader == null || hooks == null || env == null) return "unavailable";
         try {
             Class<?> cls = Class.forName(CONTROLLER, false, loader);

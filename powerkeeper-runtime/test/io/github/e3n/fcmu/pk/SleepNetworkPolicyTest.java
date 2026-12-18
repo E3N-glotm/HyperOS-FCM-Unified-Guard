@@ -9,6 +9,7 @@ import io.github.e3n.fcmu.pk.PowerKeeperRuntimePolicy.*;
 
 public final class SleepNetworkPolicyTest implements SleepNetworkPolicy.Environment, Installer, Proceed {
     private static final String APK = "164f2b6271eef11afaf5c97984011f01329173099accf69bada3b815a26cbd44";
+    private static final String OS408_APK = "0f6b1b790a81b9c4a641bd0fd3b9a93151b831a270be36fe5b685b53182ceb5b";
     private final List<String> calls = new ArrayList<>();
     private final List<String> audit = new ArrayList<>();
     private Interceptor installed;
@@ -92,5 +93,33 @@ public final class SleepNetworkPolicyTest implements SleepNetworkPolicy.Environm
         send(10321, true); expect("10321=true", "10777=true");
         System.out.println("PASS sleep network: APK gate, real OEM signature, no bootstrap, UID changes, coalescing, exception isolation, repeated nights");
     }
-    public static void main(String[] args) throws Throwable { new SleepNetworkPolicyTest().run(); }
+    private void runExactOs408Candidate() throws Throwable {
+        check(install(OS408_APK.substring(0, 63) + "0").equals("unverified_apk"));
+        check(install(OS408_APK.toUpperCase(java.util.Locale.ROOT)).equals("unverified_apk"));
+        check(installed == null);
+        reject = true;
+        check(install(OS408_APK).equals("hook_failed"));
+        expect();
+        reject = false;
+        check(install(OS408_APK).equals("hook_installed"));
+        expect(); // No startup request, even when this exact ROM is accepted.
+        check(audit.isEmpty());
+        send(1000, false);
+        expect("1000=false");
+        uid = -1; // Real entry returns -1 on nonexclusive/unknown GMS identity.
+        send(1000, true);
+        expect("1000=true");
+        check(audit.isEmpty());
+        uid = 10153;
+        send(1000, true); send(10112, true);
+        expect("1000=true", "10153=true", "10112=true");
+        check(audit.size() == 1 && audit.get(0).equals("sleep_network=requested uid=10153"));
+        send(10112, false);
+        expect("10112=false");
+        System.out.println("PASS exact OS4.0.8 sleep-only fingerprint: original preserved, boot and unknown UID no-op");
+    }
+    public static void main(String[] args) throws Throwable {
+        new SleepNetworkPolicyTest().run();
+        new SleepNetworkPolicyTest().runExactOs408Candidate();
+    }
 }
